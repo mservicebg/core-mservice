@@ -90,6 +90,19 @@ function mm_import_variant_by_code( $supplier_id, $code ) {
 	return $wpdb->get_row( $wpdb->prepare( "SELECT v.id, v.material_id, v.sku, v.photo_id, m.name FROM $v v JOIN $m m ON m.id=v.material_id WHERE m.supplier_id=%d AND v.supplier_code=%s LIMIT 1", $supplier_id, $code ) );
 }
 
+/** Материал на доставчика по код на производителя (модел), напр. CH-141. */
+function mm_import_material_by_model( $supplier_id, $model ) {
+	global $wpdb;
+	if ( ! $supplier_id || '' === (string) $model ) {
+		return null;
+	}
+	return $wpdb->get_row( $wpdb->prepare( 'SELECT id, name, sku_base FROM ' . mm_table( 'materials' ) . ' WHERE supplier_id=%d AND supplier_sku=%s LIMIT 1', $supplier_id, (string) $model ) );
+}
+
+function mm_import_sku_base( $prefix, $model ) {
+	return substr( strtoupper( preg_replace( '/[^A-Za-z0-9._-]/', '', $prefix . '-' . $model ) ), 0, 40 );
+}
+
 function mm_import_done( $variant_id, $doc_ref ) {
 	global $wpdb;
 	return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . mm_table( 'movements' ) . " WHERE variant_id=%d AND source='import' AND doc_ref=%s LIMIT 1", (int) $variant_id, $doc_ref ) );
@@ -130,6 +143,19 @@ function mm_import_plan( array $data, $supplier_id, $doc_ref, $ship, $ship_alloc
 		$models[ $key ]['rows'][] = $i;
 		if ( $hit && ! $models[ $key ]['material_id'] ) {
 			$models[ $key ]['material_id'] = (int) $hit->material_id;
+		}
+	}
+	foreach ( $models as $key => $g ) {
+		$models[ $key ]['material_name'] = '';
+		if ( ! $g['material_id'] ) {
+			$known = mm_import_material_by_model( $supplier_id, (string) $key );
+			if ( $known ) {
+				$models[ $key ]['material_id'] = (int) $known->id;
+			}
+		}
+		if ( $models[ $key ]['material_id'] ) {
+			$mat = mm_get_material( $models[ $key ]['material_id'] );
+			$models[ $key ]['material_name'] = $mat ? $mat->name : '';
 		}
 	}
 	$data['models'] = $models;
@@ -303,6 +329,9 @@ function mm_handle_import_apply() {
 				continue;
 			}
 			$vid = $r['hit'] ? (int) $r['hit']->id : 0;
+			if ( $r['hit'] ) {
+				$mid = (int) $r['hit']->material_id;
+			}
 			if ( ! $vid ) {
 				if ( ! $mid ) {
 					$p  = mm_prices( $r['cost'], true, 20 );
@@ -310,7 +339,8 @@ function mm_handle_import_apply() {
 						array(
 							'category_id'    => $ct,
 							'supplier_id'    => $sup,
-							'name'           => $nm,
+							'name'           => $nm . ' - ' . $model,
+							'sku_base'       => mm_import_sku_base( $imp['code'], $model ),
 							'kind'           => 'stock',
 							'base_unit'      => 'бр',
 							'purchase_unit'  => 'бр',
@@ -320,7 +350,7 @@ function mm_handle_import_apply() {
 							'price_net'      => mm_dec( $p['net'] ),
 							'price_vat'      => mm_dec( $p['vat'] ),
 							'price_gross'    => mm_dec( $p['gross'] ),
-							'supplier_sku'   => (string) $r['model'],
+							'supplier_sku'   => (string) $model,
 							'note'           => 'Импорт ' . $ref,
 							'active'         => 1,
 						),
@@ -390,6 +420,8 @@ function mm_handle_import_apply() {
 				continue;
 			}
 			$stat['moved']++;
+			$p = mm_prices( $r['cost'], true, 20 );
+			$wpdb->update( mm_table( 'materials' ), array( 'price_with_vat' => 1, 'price_net' => mm_dec( $p['net'] ), 'price_vat' => mm_dec( $p['vat'] ), 'price_gross' => mm_dec( $p['gross'] ) ), array( 'id' => $mid ) );
 		}
 	}
 
@@ -543,9 +575,9 @@ function mm_import_preview( $token, array $st ) {
 	echo '<input type="hidden" name="token" value="' . esc_attr( $token ) . '">';
 	$mi = 0;
 	foreach ( $plan['models'] as $model => $g ) {
-		echo '<div class="mm-card"><h3 class="mm-h2">' . esc_html( $model ) . ( $g['material_id'] ? ' → съществуващ материал' : ' → нов материал' ) . '</h3>';
+		echo '<div class="mm-card"><h3 class="mm-h2">' . esc_html( $model ) . ( $g['material_id'] ? ' → съществуващ материал: ' . $g['material_name'] : ' → нов материал (SKU ' . mm_import_sku_base( $imp['code'], $model ) . ')' ) . '</h3>';
 		if ( ! $g['material_id'] ) {
-			echo '<div class="mm-grid"><label>Име на материала<input class="mfd-field" name="name[' . (int) $mi . ']" value="' . esc_attr( $model ) . '" maxlength="190" required></label>';
+			echo '<div class="mm-grid"><label>Име (напр. Химикалка). Към него се добавя „ - ' . esc_attr( $model ) . '“<input class="mfd-field" name="name[' . (int) $mi . ']" value="" maxlength="150" placeholder="Химикалка" required></label>';
 			echo '<label>Категория' . mm_select( 'cat[' . (int) $mi . ']', $cats, 0, '— изберете —' ) . '</label></div>';
 		}
 		echo '<table class="mfd-table mm-table"><thead><tr><th>Внеси</th><th></th><th>Код</th><th>Цвят</th><th class="num">Бр.</th><th class="num">Ред с ДДС</th><th class="num">Цена/бр.</th><th>Статус</th></tr></thead><tbody>';

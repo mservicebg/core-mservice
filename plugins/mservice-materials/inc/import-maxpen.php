@@ -75,6 +75,8 @@ final class MM_Maxpen_PDF {
    foreach($heads as $i=>$h){
     $start=$h[0][1]+strlen($h[0][0]);$end=$heads[$i+1][0][1]??strlen($text);$block=substr($text,$start,$end-$start);
     // Join wrapped colour/label lines inside a single position; never join across model boundaries.
+    // Допълнителни атрибути между кода и цвета (напр. „Марка: MaxPen International“) не са цени и се пропускат.
+    $block=preg_replace('/^[ \t]*(?!Цвят\b|Код\b)[^\W\d_][\w ]{1,24}[ \t]*:[ \t]*[^€\r\n]*$/mu','',$block);
     $block=trim(preg_replace('/\s+/u',' ',$block));
     if(preg_match($p,$block,$a)){[$all,$color,$listed,$q,$discount,$vat,$total]=$a;}
     elseif(preg_match($p2,$block,$a)){[$all,$color,$q,$listed,$discount,$vat,$total]=$a;}

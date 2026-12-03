@@ -33,11 +33,13 @@ class MemDB{public $prefix='wp_';public $insert_id=0;public $t=[];public $q=[];
   if(preg_match("/FROM wp_mm_suppliers WHERE name='(.*?)'/",$q,$m)){foreach($this->t['suppliers'] as $r)if($r->name===stripslashes($m[1]))return $r->id;return null;}
   if(preg_match("/FROM wp_mm_movements WHERE variant_id=(\d+) AND source='import' AND doc_ref='(.*?)'/",$q,$m)){foreach($this->t['movements'] as $r)if($r->variant_id==$m[1]&&$r->source=='import'&&$r->doc_ref===stripslashes($m[2]))return $r->id;return null;}
   if(preg_match("/FROM wp_mf_entries WHERE source='(.*?)' AND source_ref='(.*?)'/",$q,$m)){foreach($this->t['mf_entries'] as $r)if($r->source===$m[1]&&$r->source_ref===$m[2])return $r->id;return null;}
+  if(preg_match("/FROM wp_mm_materials WHERE sku_base='(.*?)'/",$q,$m)){foreach($this->t['materials'] as $r)if(($r->sku_base??'')===$m[1])return $r->id;return null;}
   if(preg_match('/SELECT kind FROM wp_mm_materials WHERE id=(\d+)/',$q,$m))return $this->t['materials'][$m[1]]->kind;
   return 0;}
  function get_row($q){$this->q[]=$q;
   if(preg_match('/FROM wp_mm_categories WHERE id=(\d+)/',$q,$m))return $this->t['categories'][$m[1]]??null;
   if(preg_match('/FROM wp_mm_materials WHERE id=(\d+)/',$q,$m))return $this->t['materials'][$m[1]]??null;
+  if(preg_match("/FROM wp_mm_materials WHERE supplier_id=(\d+) AND supplier_sku='(.*?)'/",$q,$m)){foreach($this->t['materials'] as $r)if($r->supplier_id==$m[1]&&($r->supplier_sku??'')===$m[2])return $r;return null;}
   if(preg_match('/FROM wp_mm_variants WHERE id=(\d+)/',$q,$m))return $this->t['variants'][$m[1]]??null;
   if(strpos($q,'JOIN wp_mm_materials')!==false&&preg_match("/supplier_id=(\d+) AND v.supplier_code='(.*?)'/",$q,$m)){foreach($this->t['variants'] as $v){$mt=$this->t['materials'][$v->material_id];if($mt->supplier_id==$m[1]&&$v->supplier_code===$m[2]){$o=clone $v;$o->name=$mt->name;return $o;}}return null;}
   return null;}
@@ -107,6 +109,16 @@ $_POST=['importer'=>'maxpen']; $u=call('mm_handle_import_upload'); preg_match('/
 $_POST=['token'=>$tok4,'date'=>'2026-11-28','ship'=>'0','ship_alloc'=>'1','pick'=>[8=>1,9=>1]]; $before=count($wpdb->t['movements']); call('mm_handle_import_apply');
 t('partial moves 2',count($wpdb->t['movements'])===$before+2); $en=array_values($wpdb->t['mf_entries']); $le=end($en); t('partial expense',near((float)$le->amount,37.4549+43.4997)&&strpos($le->source_ref,'77777-')===0);
 $_POST=['importer'=>'maxpen']; $u=call('mm_handle_import_upload'); preg_match('/mm_tok=(\w+)/',$u,$m);$tok5=$m[1]; $_POST=['token'=>$tok5,'ship'=>'0','pick'=>[]]; $u=call('mm_handle_import_apply'); t('none picked',strpos($u,'e_imp_none')!==false);
+// SKU и име по кода на производителя
+$skus=array_map(function($m){return $m->sku_base;},array_values($wpdb->t['materials'])); t('sku from model',in_array('MP-BLOP-013',$skus,true)&&in_array('MP-SUB-004',$skus,true));
+$nm=array_map(function($m){return $m->name;},array_values($wpdb->t['materials'])); t('name with model',in_array('Мат 0 - BLOP-013',$nm,true));
+// втора поръчка с нов цвят на познат модел и актуализиране на цена
+$_POST=['importer'=>'maxpen']; $u=call('mm_handle_import_upload'); preg_match('/mm_tok=(\w+)/',$u,$m);$tok6=$m[1];$s=$GLOBALS['T']['mm_imp_'.$tok6];$s['data']['order']='88888';$s['data']['rows'][0]['code']='999001';$s['data']['rows'][0]['color']='ЗЕЛЕН';$s['data']['rows'][1]['total']=5.0;$s['data']['rows'][1]['qty']=5;$GLOBALS['T']['mm_imp_'.$tok6]=$s;
+$nmat=count($wpdb->t['materials']);$_POST=['token'=>$tok6,'date'=>'2026-11-29','ship'=>'0','ship_alloc'=>'1','pick'=>[0=>1,1=>1]]; call('mm_handle_import_apply');
+t('known model no new material',count($wpdb->t['materials'])===$nmat);
+$gv=null;foreach($wpdb->t['variants'] as $v)if($v->supplier_code==='999001')$gv=$v; t('new color attached',$gv&&$gv->material_id==1&&$gv->label==='ЗЕЛЕН');
+$v2=null;foreach($wpdb->t['variants'] as $v)if($v->supplier_code==='114033')$v2=$v; t('stock +5 and avg cost updated',$v2&&near((float)$v2->stock_qty,15)&&(float)$v2->avg_cost>0.5&&(float)$v2->avg_cost<1.0);
+t('material price updated',near((float)$wpdb->t['materials'][1]->price_gross,1.0));
 // ръчен запис
-$_POST=['type'=>'income','amount'=>'10,50','date'=>'2026-12-01','category'=>'Тест']; call('mf_handle_add'); call(function(){$_POST['amount']='5';mf_handle_add();}); t('manual two',count($wpdb->t['mf_entries'])===5);
+$_POST=['type'=>'income','amount'=>'10,50','date'=>'2026-12-01','category'=>'Тест']; call('mf_handle_add'); call(function(){$_POST['amount']='5';mf_handle_add();}); t('manual two',count($wpdb->t['mf_entries'])===6);
 echo "ok=$ok bad=$bad\n";

@@ -304,9 +304,14 @@ function mm_create_material( array $d, array $labels, $min_qty = 0.0 ) {
 		$wpdb->query( 'ROLLBACK' );
 		return new WP_Error( 'mm_nocat', 'Категорията не е намерена.' );
 	}
-	$d['sku_base']   = mm_sku_base( $cat->code, $cat->next_seq );
+	$preset = ! empty( $d['sku_base'] ) && ! $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $m WHERE sku_base=%s", $d['sku_base'] ) );
+	if ( $preset ) {
+		$ok1 = true;
+	} else {
+		$d['sku_base'] = mm_sku_base( $cat->code, $cat->next_seq );
+		$ok1           = $wpdb->update( $c, array( 'next_seq' => (int) $cat->next_seq + 1 ), array( 'id' => (int) $cat->id ), array( '%d' ), array( '%d' ) );
+	}
 	$d['created_at'] = current_time( 'mysql' );
-	$ok1 = $wpdb->update( $c, array( 'next_seq' => (int) $cat->next_seq + 1 ), array( 'id' => (int) $cat->id ), array( '%d' ), array( '%d' ) );
 	$ok2 = $wpdb->insert( $m, $d );
 	$id  = (int) $wpdb->insert_id;
 	if ( false === $ok1 || false === $ok2 || ! $id ) {
