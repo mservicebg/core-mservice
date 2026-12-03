@@ -117,8 +117,7 @@ function mm_render_list( $kind ) {
 	echo '<table class="mfd-table mm-table"><thead><tr><th></th><th>Материал</th><th>SKU</th><th>Категория</th><th>Доставчик</th><th class="num">Остатък</th><th class="num">Минимум</th><th class="num">Цена/ед.</th><th></th></tr></thead><tbody>';
 	foreach ( $rows as $r ) {
 		$low  = 'stock' === $r->kind && (float) $r->min_qty > 0 && (float) $r->stock_qty < (float) $r->min_qty;
-		$cost = (float) $r->avg_cost > 0 ? (float) $r->avg_cost : mm_row_fallback_cost( $r );
-		$cost = mm_billable_cost( $cost, $r->base_unit );
+		$cost = mm_variant_unit_cost( $r );
 		$name = $r->mname . ( '' !== $r->label ? ' · ' . $r->label : '' );
 		echo '<tr' . ( $low ? ' class="mm-low"' : '' ) . '>';
 		echo '<td>' . mm_thumb( $r->photo_id ? $r->photo_id : $r->mphoto, $name ) . '</td>';

@@ -1,0 +1,85 @@
+<?php
+// Тест на Продукция с памет вместо MySQL и с имитация на функциите от Материали. НЕ проверява истински SQL.
+define('ABSPATH','/x/'); define('MB_IN_BYTES',1048576);
+$_GET=[];$_POST=[];
+function plugin_dir_path($f){return dirname($f).'/';} function plugin_dir_url($f){return 'https://x/';}
+function register_activation_hook(){} function add_action(){} function add_filter(){}
+function esc_html($s){return htmlspecialchars((string)$s,ENT_QUOTES);} function esc_attr($s){return esc_html($s);} function esc_url($s){return esc_html($s);}
+function sanitize_key($s){return preg_replace('/[^a-z0-9_\-]/','',strtolower((string)$s));} function sanitize_text_field($s){return trim(strip_tags((string)$s));} function sanitize_textarea_field($s){return trim(strip_tags($s));}
+function wp_unslash($s){return $s;}
+function admin_url($p=''){return 'https://x/wp-admin/'.$p;} function home_url($p=''){return 'https://x'.$p;} function add_query_arg($a,$u){return $u.'?'.http_build_query($a);}
+function wp_nonce_field($a){echo '<input type="hidden" name="_wpnonce" value="n">';} function check_admin_referer($a){}
+function current_user_can($c){return true;} function is_user_logged_in(){return true;} function current_time($t){return '2026-12-03 12:00:00';}
+function get_option($k,$d=null){return $d;} function update_option(){}
+function wp_safe_redirect($u){global $redir;$redir=$u;throw new RuntimeException('REDIRECT');}
+// от Материали: чистите изчисления + имитация на достъпа до данни
+require '/home/claude/core-mservice/plugins/mservice-materials/inc/calc.php';
+function mm_table($n){global $wpdb;return $wpdb->prefix.'mm_'.$n;}
+$VROWS=[
+ 1=>(object)['id'=>1,'sku'=>'MP-BLOP-013-БЯЛ','label'=>'БЯЛ','mname'=>'Химикалка - BLOP-013','kind'=>'stock','base_unit'=>'бр','avg_cost'=>'0.501040','price_gross'=>0,'purchase_size'=>1],
+ 2=>(object)['id'=>2,'sku'=>'УСЛ-ЛАЗЕР','label'=>'','mname'=>'Лазерно гравиране','kind'=>'service','base_unit'=>'мин','avg_cost'=>'0','price_gross'=>'9','purchase_size'=>60],
+ 3=>(object)['id'=>3,'sku'=>'КУТ-0001','label'=>'','mname'=>'Кутийка','kind'=>'stock','base_unit'=>'бр','avg_cost'=>'0.40','price_gross'=>0,'purchase_size'=>1],
+ 4=>(object)['id'=>4,'sku'=>'БЕЗ-ЦЕНА','label'=>'','mname'=>'Без цена','kind'=>'stock','base_unit'=>'бр','avg_cost'=>'0','price_gross'=>0,'purchase_size'=>1],
+];
+function mm_get_variant_rows($f=[],$l=500){global $VROWS;if(!empty($f['id']))return isset($VROWS[$f['id']])?[$VROWS[$f['id']]]:[];return array_values($VROWS);}
+function mm_row_fallback_cost($row){$c=mm_unit_cost($row->price_gross,$row->purchase_size);$c=null===$c?0.0:$c;if($row->kind==='service')$c=mm_variant_cost($c,0,0,null);return $c;}
+function mm_variant_unit_cost($row){$cost=(float)$row->avg_cost>0?(float)$row->avg_cost:mm_row_fallback_cost($row);return mm_billable_cost($cost,$row->base_unit);}
+class WP_Error{} function is_wp_error($x){return $x instanceof WP_Error;}
+class MemDB{public $prefix='wp_';public $insert_id=0;public $t=['pers'=>[],'pers_lines'=>[],'products'=>[],'product_lines'=>[]];
+ function prepare($q,...$a){if(count($a)==1&&is_array($a[0]))$a=$a[0];$i=0;return preg_replace_callback('/%[sdfF]/',function($m)use(&$i,$a){$v=$a[$i++]??'';return $m[0]=='%d'?(int)$v:"'".addslashes($v)."'";},$q);}
+ function tn($s){return preg_replace('/^wp_pr_/','',$s);}
+ function f($n,$fn){return array_values(array_filter($this->t[$n],$fn));}
+ function get_results($q){
+  if(preg_match('/FROM wp_pr_(\w+) WHERE (pers_id|product_id)=(\d+)/',$q,$m))return $this->f($m[1],function($r)use($m){return $r->{$m[2]}==$m[3];});
+  if(preg_match('/FROM wp_pr_(products|pers) ORDER BY name/',$q,$m)){$r=array_values($this->t[$m[1]]);usort($r,function($a,$b){return strcmp($a->name,$b->name);});return $r;}
+  return [];}
+ function get_row($q){if(preg_match('/FROM wp_pr_(products|pers) WHERE id=(\d+)/',$q,$m))return $this->t[$m[1]][$m[2]]??null;return null;}
+ function get_var($q){
+  if(preg_match("/FROM wp_mm_variants WHERE sku='(.*?)'/u",$q,$m)){global $VROWS;foreach($VROWS as $r)if($r->sku===stripslashes($m[1]))return $r->id;return null;}
+  if(preg_match('/SELECT id FROM wp_pr_pers WHERE id=(\d+)/',$q,$m))return isset($this->t['pers'][$m[1]])?$m[1]:null;
+  if(preg_match("/COUNT\(\*\) FROM wp_pr_product_lines WHERE kind='pers' AND ref_id=(\d+)/",$q,$m))return count($this->f('product_lines',function($r)use($m){return $r->kind==='pers'&&$r->ref_id==$m[1];}));
+  return 0;}
+ function insert($tb,$d,$f=null){$n=$this->tn($tb);$this->insert_id=count($this->t[$n])+1;$o=(object)$d;$o->id=$this->insert_id;$this->t[$n][$o->id]=$o;return 1;}
+ function update($tb,$d,$w,$f=null,$wf=null){$n=$this->tn($tb);$o=$this->t[$n][$w['id']]??null;if(!$o)return 0;foreach($w as $k=>$v)if($k!=='id'&&$o->$k!=$v)return 0;foreach($d as $k=>$v)$o->$k=$v;return 1;}
+ function delete($tb,$w,$f=null){$n=$this->tn($tb);foreach($this->t[$n] as $id=>$r){$ok=true;foreach($w as $k=>$v)if($r->$k!=$v)$ok=false;if($ok)unset($this->t[$n][$id]);}return 1;}}
+$wpdb=new MemDB;
+require '/home/claude/core-mservice/plugins/mservice-production/mservice-production.php';
+$ok=0;$bad=0;function t($n,$c){global $ok,$bad;if($c)$ok++;else{$bad++;echo "FAIL: $n\n";}}
+function near($a,$b,$e=1e-6){return abs($a-$b)<$e;}
+function call($fn){global $redir;$redir='';try{$fn();}catch(RuntimeException $e){if($e->getMessage()!=='REDIRECT')throw $e;}return $redir;}
+
+t('ready',pr_ready());
+t('pen cost rounded up',near(pr_variant_info(1)['cost'],0.51)); t('laser per minute',near(pr_variant_info(2)['cost'],0.15)); t('no price flagged',pr_variant_info(4)['missing']);
+// персонализация: 2 мин гравиране + кутийка
+$_POST=['name'=>'Гравиране + кутийка','add_sku'=>'УСЛ-ЛАЗЕР','add_qty'=>'2']; call('pr_handle_save_pers');
+$_POST=['id'=>'1','name'=>'Гравиране + кутийка','add_sku'=>'КУТ-0001','add_qty'=>'1','qty'=>[1=>'2']]; call('pr_handle_save_pers');
+t('pers lines',count($wpdb->t['pers_lines'])===2); $c=pr_pers_cost(1); t('pers cost 0.70',near($c[0],0.70)&&$c[1]===0);
+$_POST=['id'=>'1','name'=>'x','add_sku'=>'НЯМА','add_qty'=>'1'];$u=call('pr_handle_save_pers'); t('bad sku',strpos($u,'e_sku')!==false&&count($wpdb->t['pers_lines'])===2);
+$_POST=['id'=>'1','name'=>'x','add_sku'=>'КУТ-0001','add_qty'=>'0'];$u=call('pr_handle_save_pers'); t('bad qty',strpos($u,'e_qty')!==false);
+// продукт: химикалка + персонализация, надценка 100%
+$_POST=['name'=>'Химикалка с гравиране','markup'=>'100','final'=>'','add_kind'=>'variant','add_sku'=>'MP-BLOP-013-БЯЛ','add_qty'=>'1']; $u=call('pr_handle_save_product'); t('product created',count($wpdb->t['products'])===1&&strpos($u,'saved')!==false);
+$_POST=['id'=>'1','name'=>'Химикалка с гравиране','markup'=>'100','final'=>'','add_kind'=>'pers','add_pers'=>'1','add_qty'=>'1','use_suggested'=>'1','qty'=>[1=>'1']]; call('pr_handle_save_product');
+$bd=pr_product_breakdown(1); t('breakdown lines',count($bd[0])===2); t('cost 1.21',near(pr_ceil($bd[1]),1.21)&&$bd[2]===0);
+t('suggest 2.42',near(pr_suggest(1.21,100),2.42)); t('final set from suggestion',near((float)$wpdb->t['products'][1]->final_price,2.42));
+$pf=pr_profit(1.21,2.42); t('profit',near($pf[0],1.21)&&near($pf[1],50));
+// ръчна крайна цена и валидации
+$_POST=['id'=>'1','name'=>'Химикалка с гравиране','markup'=>'80','final'=>'2,50','qty'=>[1=>'1',2=>'1']]; call('pr_handle_save_product'); t('manual final',near((float)$wpdb->t['products'][1]->final_price,2.5)&&near((float)$wpdb->t['products'][1]->markup_pct,80));
+$_POST=['id'=>'1','name'=>'x','markup'=>'-5','final'=>'']; $u=call('pr_handle_save_product'); t('negative markup refused',strpos($u,'e_price')!==false);
+$_POST=['id'=>'1','name'=>'x','markup'=>'0','final'=>'abc']; $u=call('pr_handle_save_product'); t('bad final refused',strpos($u,'e_price')!==false);
+$_POST=['id'=>'1','name'=>'','markup'=>'0']; $u=call('pr_handle_save_product'); t('name required',strpos($u,'e_name')!==false);
+// ред без цена бележи непълна себестойност
+$_POST=['id'=>'1','name'=>'Химикалка с гравиране','markup'=>'80','final'=>'2.5','add_kind'=>'variant','add_sku'=>'БЕЗ-ЦЕНА','add_qty'=>'1','qty'=>[1=>'1',2=>'1']]; call('pr_handle_save_product');
+$bd=pr_product_breakdown(1); t('missing price counted',$bd[2]===1&&near(pr_ceil($bd[1]),1.21));
+// махане на ред
+$_POST=['id'=>'1','name'=>'Химикалка с гравиране','markup'=>'80','final'=>'2.5','qty'=>[1=>'1',2=>'1',3=>'1'],'del'=>[3=>'1']]; call('pr_handle_save_product'); t('line removed',count($wpdb->t['product_lines'])===2);
+// екрани
+ob_start();$_GET=['pr'=>'1'];pr_screen_product();$h=ob_get_clean(); t('product screen',strpos($h,'Себестойност')!==false&&strpos($h,'1,21')!==false&&strpos($h,'Гравиране + кутийка')!==false);
+ob_start();$_GET=[];pr_screen_products();$h=ob_get_clean(); t('list screen',strpos($h,'Химикалка с гравиране')!==false&&strpos($h,'1,21 €')!==false);
+ob_start();$_GET=[];pr_screen_pers_list();$h=ob_get_clean(); t('pers list',strpos($h,'0,70')!==false);
+// изтриване
+$_POST=['id'=>'1','confirm'=>'1'];$u=call('pr_handle_delete_pers'); t('pers in use refused',strpos($u,'e_used')!==false&&isset($wpdb->t['pers'][1]));
+$_POST=['id'=>'1'];$u=call('pr_handle_delete_product'); t('delete needs confirm',strpos($u,'e_confirm')!==false);
+$_POST=['id'=>'1','confirm'=>'1'];call('pr_handle_delete_product'); t('product deleted with lines',count($wpdb->t['products'])===0&&count($wpdb->t['product_lines'])===0);
+$_POST=['id'=>'1','confirm'=>'1'];call('pr_handle_delete_pers'); t('pers deleted',count($wpdb->t['pers'])===0&&count($wpdb->t['pers_lines'])===0);
+$m=pr_register_module([]); t('module',$m[0]['slug']==='production'&&count($m[0]['screens'])===4);
+echo "ok=$ok bad=$bad\n";

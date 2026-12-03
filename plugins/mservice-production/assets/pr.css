@@ -1,0 +1,36 @@
+.mm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-bottom:16px}
+.mm-grid label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
+.mm-grid .mm-wide{grid-column:1/-1}
+.mm-filter{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:18px}
+.mm-filter .mfd-field{width:auto;min-width:180px}
+.mm-check{display:flex;gap:6px;align-items:center}
+.mm-alt{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+.mm-ok{background:#e6f4ea;color:#1e6b34;padding:12px 14px;border-radius:8px;margin:16px 0}
+@media (prefers-color-scheme:dark){.mm-ok{background:#16301f;color:#7fd39a}}
+.mm-table th.num,.mm-table td.num,.mfd-table th.num,.mfd-table td.num{text-align:right;white-space:nowrap}
+.mm-table{display:block;overflow-x:auto}
+tr.mm-low td{background:var(--err-bg)}
+.mm-act a{margin-right:8px;white-space:nowrap}
+.mm-narrow{width:110px}
+.mm-hint{color:var(--mute);font-size:13px}
+.mm-h2{font-size:17px;margin:28px 0 12px}
+.mm-nophoto{display:inline-grid;place-items:center;width:48px;height:48px;border:1px dashed var(--line);border-radius:8px;color:var(--mute)}
+.mm-zoom img{width:48px;height:48px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
+.mm-lightbox{position:fixed;inset:0;background:rgba(0,0,0,.8);display:grid;place-items:center;z-index:100;padding:16px;cursor:zoom-out}
+.mm-lightbox img{max-width:min(92vw,1100px);max-height:90vh;border-radius:8px;background:#fff}
+.mm-tip{position:fixed;z-index:90;pointer-events:none;background:var(--surf);border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 8px 28px rgba(0,0,0,.35)}
+.mm-tip img{display:block;max-width:min(420px,60vw);max-height:60vh;border-radius:6px}
+/* Връзките да се четат и в тъмна тема */
+.mm-table a,.mm-act a,.mfd-alert a,.mm-form a,.mm-hint a,.mfd-details a{color:var(--acc)}
+.mm-table a:visited,.mm-act a:visited{color:var(--acc)}
+.mm-sizes{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}.mm-sizes legend{padding:0 6px;color:var(--mute);font-size:13px}
+.mm-danger{background:#b3261e;color:#fff}.mm-danger:hover{background:#8f1d17}
+@media (prefers-color-scheme:dark){.mm-danger{background:#ff8a80;color:#1a0b0a}}
+
+/* Етикети */
+
+/* Склад */
+.wh-crumbs{margin:12px 0}.wh-head{display:flex;gap:14px;align-items:flex-start;margin:8px 0}
+.wh-list{margin:6px 0 12px 18px}
+.mm-table form{display:inline-block;margin:2px 0}
+.pr-qty{width:90px}

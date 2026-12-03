@@ -197,6 +197,12 @@ function mm_row_fallback_cost( $row ) {
 	return $c;
 }
 
+/** Цена на базова единица за ред от mm_get_variant_rows: средна цена от входовете, иначе от материала; закръглена нагоре за бройки. */
+function mm_variant_unit_cost( $row ) {
+	$cost = (float) $row->avg_cost > 0 ? (float) $row->avg_cost : mm_row_fallback_cost( $row );
+	return mm_billable_cost( $cost, $row->base_unit );
+}
+
 function mm_count_low() {
 	global $wpdb;
 	$v = mm_table( 'variants' );
