@@ -1,0 +1,334 @@
+<?php
+/**
+ * Екрани във Frontdesk. Всичко, което идва от базата или от адреса, се екранира при извеждане.
+ */
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+function mm_unit_label( $u ) {
+	return esc_html( $u );
+}
+
+function mm_notice() {
+	$msgs = mm_messages();
+	foreach ( array( 'mm_ok' => 'ok', 'mm_err' => 'err' ) as $key => $kind ) {
+		if ( ! empty( $_GET[ $key ] ) ) {
+			$code = sanitize_key( wp_unslash( $_GET[ $key ] ) );
+			if ( isset( $msgs[ $code ] ) ) {
+				echo '<div class="mfd-alert ' . ( 'err' === $kind ? 'mfd-alert-err' : 'mm-ok' ) . '" role="status">' . esc_html( $msgs[ $code ] ) . '</div>';
+			}
+		}
+	}
+}
+
+function mm_form_open( $action, $multipart = false ) {
+	echo '<form method="post" class="mm-form" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"' . ( $multipart ? ' enctype="multipart/form-data"' : '' ) . '>';
+	echo '<input type="hidden" name="action" value="' . esc_attr( $action ) . '">';
+	wp_nonce_field( $action );
+}
+
+function mm_get( $key, $default = '' ) {
+	return isset( $_GET[ $key ] ) && is_scalar( $_GET[ $key ] ) ? sanitize_text_field( wp_unslash( $_GET[ $key ] ) ) : $default;
+}
+
+function mm_thumb( $photo_id, $alt = '' ) {
+	$photo_id = (int) $photo_id;
+	if ( ! $photo_id ) {
+		return '<span class="mm-nophoto" aria-hidden="true">▤</span>';
+	}
+	$thumb = wp_get_attachment_image_url( $photo_id, 'thumbnail' );
+	$full  = wp_get_attachment_image_url( $photo_id, 'large' );
+	if ( ! $thumb || ! $full ) {
+		return '<span class="mm-nophoto" aria-hidden="true">▤</span>';
+	}
+	return '<a href="' . esc_url( $full ) . '" class="mm-zoom" aria-label="Увеличи снимката"><img src="' . esc_url( $thumb ) . '" alt="' . esc_attr( $alt ) . '" loading="lazy" width="48" height="48"></a>';
+}
+
+function mm_select( $name, array $options, $selected, $empty_label = '' ) {
+	$h = '<select class="mfd-field" name="' . esc_attr( $name ) . '">';
+	if ( '' !== $empty_label ) {
+		$h .= '<option value="0">' . esc_html( $empty_label ) . '</option>';
+	}
+	foreach ( $options as $val => $label ) {
+		$h .= '<option value="' . esc_attr( $val ) . '"' . selected( (string) $selected, (string) $val, false ) . '>' . esc_html( $label ) . '</option>';
+	}
+	return $h . '</select>';
+}
+
+function mm_options( array $objs ) {
+	$o = array();
+	foreach ( $objs as $x ) {
+		$o[ $x->id ] = $x->name;
+	}
+	return $o;
+}
+
+/* ---------------------------------------------------------------- */
+
+function mm_screen_list() {
+	mm_notice();
+	$f = array( 'q' => mm_get( 'q' ), 'cat' => (int) mm_get( 'cat', 0 ), 'sup' => (int) mm_get( 'sup', 0 ), 'low' => mm_get( 'low' ) ? 1 : 0 );
+	$rows = mm_get_variant_rows( $f );
+	$admin = current_user_can( 'manage_options' );
+
+	echo '<form method="get" class="mm-filter" action="' . esc_url( mm_url( 'list' ) ) . '">';
+	echo '<input class="mfd-field" type="search" name="q" placeholder="Име, SKU или код на доставчика" value="' . esc_attr( $f['q'] ) . '">';
+	echo mm_select( 'cat', mm_options( mm_get_categories() ), $f['cat'], 'Всички категории' );
+	echo mm_select( 'sup', mm_options( mm_get_suppliers() ), $f['sup'], 'Всички доставчици' );
+	echo '<label class="mm-check"><input type="checkbox" name="low" value="1"' . checked( 1, $f['low'], false ) . '> Под минимума</label>';
+	echo '<button class="mfd-btn" type="submit">Търси</button>';
+	if ( $admin ) {
+		echo '<a class="mfd-btn mm-alt" href="' . esc_url( mm_url( 'edit' ) ) . '">Нов материал</a>';
+	}
+	echo '</form>';
+
+	if ( ! $rows ) {
+		echo '<div class="mfd-empty"><p>Няма материали' . ( array_filter( $f ) ? ' по този филтър.' : '.' ) . '</p>';
+		if ( $admin && ! array_filter( $f ) ) {
+			echo '<p>Започни с категории и доставчици, после добави материал. Или виж как изглежда с примерни данни:</p>';
+			mm_form_open( 'mm_seed' );
+			echo '<button class="mfd-btn" type="submit">Примерни материали</button></form>';
+		}
+		echo '</div>';
+		return;
+	}
+
+	echo '<table class="mfd-table mm-table"><thead><tr><th></th><th>Материал</th><th>SKU</th><th>Категория</th><th>Доставчик</th><th class="num">Остатък</th><th class="num">Минимум</th><th class="num">Цена/ед.</th><th></th></tr></thead><tbody>';
+	foreach ( $rows as $r ) {
+		$low  = (float) $r->min_qty > 0 && (float) $r->stock_qty < (float) $r->min_qty;
+		$cost = (float) $r->avg_cost > 0 ? (float) $r->avg_cost : mm_row_fallback_cost( $r );
+		$name = $r->mname . ( '' !== $r->label ? ' · ' . $r->label : '' );
+		echo '<tr' . ( $low ? ' class="mm-low"' : '' ) . '>';
+		echo '<td>' . mm_thumb( $r->photo_id ? $r->photo_id : $r->mphoto, $name ) . '</td>';
+		echo '<td>' . esc_html( $name ) . '</td>';
+		echo '<td><span class="mfd-badge">' . esc_html( $r->sku ) . '</span></td>';
+		echo '<td>' . esc_html( (string) $r->cname ) . '</td><td>' . esc_html( (string) $r->sname ) . '</td>';
+		echo '<td class="num">' . esc_html( mm_qty_fmt( $r->stock_qty ) . ' ' . $r->base_unit ) . '</td>';
+		echo '<td class="num">' . ( (float) $r->min_qty > 0 ? esc_html( mm_qty_fmt( $r->min_qty ) ) : '–' ) . '</td>';
+		echo '<td class="num">' . ( $cost > 0 ? esc_html( mm_cost_fmt( $cost ) ) : '–' ) . '</td>';
+		echo '<td class="mm-act">';
+		if ( $admin ) {
+			echo '<a href="' . esc_url( mm_url( 'move', array( 'mm_variant' => $r->id ) ) ) . '">Движение</a> ';
+		}
+		echo '<a href="' . esc_url( mm_url( 'history', array( 'mm_variant' => $r->id ) ) ) . '">История</a>';
+		if ( $admin ) {
+			echo ' <a href="' . esc_url( mm_url( 'edit', array( 'mm_id' => $r->material_id ) ) ) . '">Редакция</a>';
+		}
+		echo '</td></tr>';
+	}
+	echo '</tbody></table>';
+}
+
+/* ---------------------------------------------------------------- */
+
+function mm_screen_edit() {
+	mm_notice();
+	$id  = (int) mm_get( 'mm_id', 0 );
+	$m   = $id ? mm_get_material( $id ) : null;
+	if ( $id && ! $m ) {
+		echo '<div class="mfd-alert mfd-alert-err">Материалът не е намерен.</div>';
+		return;
+	}
+	$cats = mm_get_categories();
+	$sups = mm_get_suppliers();
+	if ( ! $cats || ! $sups ) {
+		echo '<div class="mfd-alert mfd-alert-err">Преди материал са нужни поне една <a href="' . esc_url( mm_url( 'categories' ) ) . '">категория</a> и един <a href="' . esc_url( mm_url( 'suppliers' ) ) . '">доставчик</a>.</div>';
+		return;
+	}
+	$val = function ( $k, $d = '' ) use ( $m ) {
+		return $m && isset( $m->$k ) ? $m->$k : $d;
+	};
+	$price_shown = $m ? ( (int) $m->price_with_vat ? $m->price_gross : $m->price_net ) : '';
+
+	if ( $m ) {
+		echo '<p><span class="mfd-badge">SKU ' . esc_html( $m->sku_base ) . '</span> ' . mm_thumb( $m->photo_id, $m->name ) . '</p>';
+	}
+	mm_form_open( 'mm_save_material', true );
+	echo '<input type="hidden" name="id" value="' . (int) $id . '">';
+	echo '<div class="mm-grid">';
+	echo '<label>Име<input class="mfd-field" name="name" required maxlength="190" value="' . esc_attr( $val( 'name' ) ) . '"></label>';
+	echo '<label>Категория' . mm_select( 'category_id', mm_options( $cats ), $val( 'category_id' ) ) . '</label>';
+	echo '<label>Доставчик (задължителен)' . mm_select( 'supplier_id', mm_options( $sups ), $val( 'supplier_id' ) ) . '</label>';
+	echo '<label>Код на доставчика<input class="mfd-field" name="supplier_sku" maxlength="80" value="' . esc_attr( $val( 'supplier_sku' ) ) . '"></label>';
+	echo '<label>Базова единица' . mm_select( 'base_unit', array( 'бр' => 'бр', 'см²' => 'см²', 'см' => 'см' ), $val( 'base_unit', 'бр' ) ) . '</label>';
+	echo '<label>Единица на покупка<input class="mfd-field" name="purchase_unit" placeholder="кутия, ролка, лист" value="' . esc_attr( $val( 'purchase_unit' ) ) . '"></label>';
+	echo '<label>Размер на покупката (в базови единици)<input class="mfd-field" name="purchase_size" inputmode="decimal" required value="' . esc_attr( $m ? mm_qty_fmt( $m->purchase_size ) : '' ) . '"></label>';
+	echo '<label>Цена на покупка<input class="mfd-field" name="price" inputmode="decimal" required value="' . esc_attr( '' === $price_shown ? '' : mm_qty_fmt( $price_shown ) ) . '"></label>';
+	echo '<label>Цената е въведена' . mm_select( 'price_with_vat', array( '1' => 'с ДДС', '0' => 'без ДДС' ), (string) $val( 'price_with_vat', 1 ) ) . '</label>';
+	echo '<label>Ставка ДДС' . mm_select( 'vat_rate', array( '20' => '20%', '0' => '0% (без ДДС)' ), (string) (int) $val( 'vat_rate', 20 ) ) . '</label>';
+	echo '<label>Снимка (jpg, png, webp)<input class="mfd-field" type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>';
+	if ( ! $m ) {
+		echo '<label>Минимум за всеки вариант<input class="mfd-field" name="min_qty" inputmode="decimal" value="0"></label>';
+	}
+	if ( $m ) {
+		echo '<label>Състояние' . mm_select( 'active', array( '1' => 'Активен', '0' => 'Неактивен' ), (string) (int) $m->active ) . '</label>';
+	}
+	echo '<label class="mm-wide">Варианти (по един на ред, например цветове). Празно = един вариант.<textarea class="mfd-field" name="variants" rows="3"></textarea></label>';
+	echo '<label class="mm-wide">Бележка<textarea class="mfd-field" name="note" rows="2">' . esc_textarea( (string) $val( 'note' ) ) . '</textarea></label>';
+	echo '</div>';
+	if ( $m ) {
+		echo '<p class="mm-hint">Нето ' . esc_html( mm_money( $m->price_net ) ) . ' · ДДС ' . esc_html( mm_money( $m->price_vat ) ) . ' · Бруто ' . esc_html( mm_money( $m->price_gross ) ) . ' за покупка. Себестойността се смята от бруто (фирмата не е по ДДС).</p>';
+	}
+	echo '<button class="mfd-btn" type="submit">' . ( $m ? 'Запази' : 'Създай материал' ) . '</button></form>';
+
+	if ( $m ) {
+		$vars = mm_get_variants( $id );
+		echo '<h2 class="mm-h2">Варианти</h2>';
+		mm_form_open( 'mm_save_variants' );
+		echo '<input type="hidden" name="id" value="' . (int) $id . '">';
+		echo '<table class="mfd-table"><thead><tr><th>Вариант</th><th>SKU</th><th class="num">Остатък</th><th>Минимум</th><th>Активен</th></tr></thead><tbody>';
+		foreach ( $vars as $v ) {
+			echo '<tr><td>' . esc_html( '' === $v->label ? '(основен)' : $v->label ) . '</td><td><span class="mfd-badge">' . esc_html( $v->sku ) . '</span></td>';
+			echo '<td class="num">' . esc_html( mm_qty_fmt( $v->stock_qty ) . ' ' . $m->base_unit ) . '</td>';
+			echo '<td><input class="mfd-field mm-narrow" name="variants[' . (int) $v->id . '][min]" inputmode="decimal" value="' . esc_attr( mm_qty_fmt( $v->min_qty ) ) . '"></td>';
+			echo '<td><input type="checkbox" name="variants[' . (int) $v->id . '][active]" value="1"' . checked( 1, (int) $v->active, false ) . '></td></tr>';
+		}
+		echo '</tbody></table><button class="mfd-btn" type="submit">Запази вариантите</button></form>';
+	}
+}
+
+/* ---------------------------------------------------------------- */
+
+function mm_screen_move() {
+	mm_notice();
+	$rows = mm_get_variant_rows( array(), 1000 );
+	if ( ! $rows ) {
+		echo '<div class="mfd-empty"><p>Няма материали.</p></div>';
+		return;
+	}
+	$sel = (int) mm_get( 'mm_variant', 0 );
+	$opts = array();
+	foreach ( $rows as $r ) {
+		$opts[ $r->id ] = $r->sku . ' · ' . $r->mname . ( '' !== $r->label ? ' · ' . $r->label : '' ) . ' (' . mm_qty_fmt( $r->stock_qty ) . ' ' . $r->base_unit . ')';
+	}
+	mm_form_open( 'mm_move' );
+	echo '<div class="mm-grid">';
+	echo '<label class="mm-wide">Вариант' . mm_select( 'variant_id', $opts, $sel ) . '</label>';
+	echo '<label>Вид' . mm_select( 'type', array( 'in' => 'Вход (доставка)', 'out' => 'Изход (изразходване)', 'adjust' => 'Корекция (нов остатък)' ), 'in' ) . '</label>';
+	echo '<label>Количество (при корекция: новият остатък)<input class="mfd-field" name="qty" inputmode="decimal" required></label>';
+	echo '<label>Цена на базова единица с ДДС (само за вход; празно = от материала)<input class="mfd-field" name="cost" inputmode="decimal"></label>';
+	echo '<label>Документ (фактура, поръчка)<input class="mfd-field" name="doc_ref" maxlength="120"></label>';
+	echo '<label class="mm-wide">Бележка (при корекция: причина)<input class="mfd-field" name="note" maxlength="255"></label>';
+	echo '</div><button class="mfd-btn" type="submit">Запиши движението</button></form>';
+	echo '<p class="mm-hint">Количествата са в базова единица (бр, см² или см). Движенията не се редактират; грешка се поправя с обратно движение.</p>';
+}
+
+function mm_screen_history() {
+	mm_notice();
+	$vid  = (int) mm_get( 'mm_variant', 0 );
+	$rows = mm_get_movements( $vid, 300 );
+	if ( ! $rows ) {
+		echo '<div class="mfd-empty"><p>Още няма движения.</p></div>';
+		return;
+	}
+	$types = array( 'in' => 'Вход', 'out' => 'Изход', 'adjust' => 'Корекция' );
+	echo '<table class="mfd-table mm-table"><thead><tr><th>Дата</th><th>Материал</th><th>SKU</th><th>Вид</th><th class="num">Промяна</th><th class="num">Остатък след</th><th>Документ / бележка</th><th>Потребител</th></tr></thead><tbody>';
+	foreach ( $rows as $r ) {
+		$name = $r->mname . ( '' !== $r->label ? ' · ' . $r->label : '' );
+		$d    = (float) $r->qty;
+		echo '<tr><td>' . esc_html( mysql2date( 'd.m.Y H:i', $r->created_at ) ) . '</td><td>' . esc_html( $name ) . '</td>';
+		echo '<td><span class="mfd-badge">' . esc_html( $r->sku ) . '</span></td><td>' . esc_html( isset( $types[ $r->type ] ) ? $types[ $r->type ] : $r->type ) . '</td>';
+		echo '<td class="num">' . ( $d > 0 ? '+' : '' ) . esc_html( mm_qty_fmt( $d ) . ' ' . $r->base_unit ) . '</td>';
+		echo '<td class="num">' . esc_html( mm_qty_fmt( $r->qty_after ) ) . '</td>';
+		echo '<td>' . esc_html( trim( $r->doc_ref . ' ' . $r->note ) ) . '</td><td>' . esc_html( (string) $r->uname ) . '</td></tr>';
+	}
+	echo '</tbody></table>';
+}
+
+/* ---------------------------------------------------------------- */
+
+function mm_screen_count() {
+	mm_notice();
+	$rows = mm_get_variant_rows( array(), 2000 );
+	if ( ! $rows ) {
+		echo '<div class="mfd-empty"><p>Няма материали за броене.</p></div>';
+		return;
+	}
+	echo '<p class="mm-hint">Въведи реалния брой там, където си преброил. Празните редове не се пипат. Разликите се записват като корекции с бележка „Инвентаризация“. Ако материалът още няма средна цена, за начална се взема цената от материала.</p>';
+	mm_form_open( 'mm_count' );
+	echo '<table class="mfd-table mm-table"><thead><tr><th>Материал</th><th>SKU</th><th>Категория</th><th class="num">В системата</th><th>Реален брой</th></tr></thead><tbody>';
+	foreach ( $rows as $r ) {
+		$name = $r->mname . ( '' !== $r->label ? ' · ' . $r->label : '' );
+		echo '<tr><td>' . esc_html( $name ) . '</td><td><span class="mfd-badge">' . esc_html( $r->sku ) . '</span></td><td>' . esc_html( (string) $r->cname ) . '</td>';
+		echo '<td class="num">' . esc_html( mm_qty_fmt( $r->stock_qty ) . ' ' . $r->base_unit ) . '</td>';
+		echo '<td><input class="mfd-field mm-narrow" name="actual[' . (int) $r->id . ']" inputmode="decimal" aria-label="Реален брой ' . esc_attr( $name ) . '"></td></tr>';
+	}
+	echo '</tbody></table><button class="mfd-btn" type="submit">Запиши инвентаризацията</button></form>';
+}
+
+function mm_screen_value() {
+	$v = mm_stock_value();
+	echo '<div class="mfd-grid"><div class="mfd-card"><span class="mfd-card-t">Пари в материали</span><span class="mfd-card-v">' . esc_html( mm_money( $v['total'] ) ) . '</span><span class="mfd-card-n">количество × средна цена с ДДС</span></div>';
+	if ( $v['missing'] ) {
+		echo '<div class="mfd-card"><span class="mfd-card-t">Без цена</span><span class="mfd-card-v">' . (int) $v['missing'] . '</span><span class="mfd-card-n">варианта имат количество, но нямат цена и не са в сумата</span></div>';
+	}
+	echo '</div>';
+	if ( $v['groups'] ) {
+		echo '<h2 class="mm-h2">По категории</h2><table class="mfd-table"><thead><tr><th>Категория</th><th class="num">Стойност</th></tr></thead><tbody>';
+		foreach ( $v['groups'] as $g => $val ) {
+			echo '<tr><td>' . esc_html( $g ) . '</td><td class="num">' . esc_html( mm_money( $val ) ) . '</td></tr>';
+		}
+		echo '</tbody></table>';
+	}
+}
+
+/* ---------------------------------------------------------------- */
+
+function mm_screen_suppliers() {
+	mm_notice();
+	echo '<h2 class="mm-h2">Нов доставчик</h2>';
+	mm_supplier_form( null );
+	echo '<h2 class="mm-h2">Доставчици</h2>';
+	foreach ( mm_get_suppliers( false ) as $s ) {
+		echo '<details class="mfd-details"><summary>' . esc_html( $s->name ) . ( (int) $s->active ? '' : ' (неактивен)' ) . '</summary>';
+		mm_supplier_form( $s );
+		echo '</details>';
+	}
+}
+
+function mm_supplier_form( $s ) {
+	mm_form_open( 'mm_save_supplier' );
+	echo '<input type="hidden" name="id" value="' . ( $s ? (int) $s->id : 0 ) . '"><div class="mm-grid">';
+	echo '<label>Име<input class="mfd-field" name="name" required maxlength="190" value="' . esc_attr( $s ? $s->name : '' ) . '"></label>';
+	echo '<label>Код (за SKU при импорт)<input class="mfd-field" name="code" maxlength="20" value="' . esc_attr( $s ? $s->code : '' ) . '"></label>';
+	echo '<label>Телефон<input class="mfd-field" name="phone" value="' . esc_attr( $s ? $s->phone : '' ) . '"></label>';
+	echo '<label>Сайт<input class="mfd-field" name="website" value="' . esc_attr( $s ? $s->website : '' ) . '"></label>';
+	echo '<label class="mm-wide">Бележка<input class="mfd-field" name="note" value="' . esc_attr( $s ? (string) $s->note : '' ) . '"></label>';
+	if ( $s ) {
+		echo '<label>Състояние' . mm_select( 'active', array( '1' => 'Активен', '0' => 'Неактивен' ), (string) (int) $s->active ) . '</label>';
+	}
+	echo '</div><button class="mfd-btn" type="submit">Запази</button></form>';
+}
+
+function mm_screen_categories() {
+	mm_notice();
+	$all = mm_get_categories( false );
+	$tops = array();
+	foreach ( $all as $c ) {
+		if ( ! (int) $c->parent_id ) {
+			$tops[ $c->id ] = $c->name;
+		}
+	}
+	echo '<h2 class="mm-h2">Нова категория</h2>';
+	mm_category_form( null, $tops );
+	echo '<h2 class="mm-h2">Категории</h2>';
+	foreach ( $all as $c ) {
+		echo '<details class="mfd-details"><summary>' . esc_html( ( (int) $c->parent_id && isset( $tops[ $c->parent_id ] ) ? $tops[ $c->parent_id ] . ' → ' : '' ) . $c->name ) . ' <span class="mfd-badge">' . esc_html( $c->code ) . '</span>' . ( (int) $c->active ? '' : ' (неактивна)' ) . '</summary>';
+		mm_category_form( $c, $tops );
+		echo '</details>';
+	}
+}
+
+function mm_category_form( $c, array $tops ) {
+	mm_form_open( 'mm_save_category' );
+	echo '<input type="hidden" name="id" value="' . ( $c ? (int) $c->id : 0 ) . '"><div class="mm-grid">';
+	echo '<label>Име<input class="mfd-field" name="name" required maxlength="190" value="' . esc_attr( $c ? $c->name : '' ) . '"></label>';
+	echo '<label>Код (2–6 знака, влиза в SKU на нови материали)<input class="mfd-field" name="code" required maxlength="6" value="' . esc_attr( $c ? $c->code : '' ) . '"></label>';
+	unset( $tops[ $c ? $c->id : 0 ] );
+	echo '<label>Родителска категория' . mm_select( 'parent_id', $tops, $c ? $c->parent_id : 0, '(основна)' ) . '</label>';
+	if ( $c ) {
+		echo '<label>Състояние' . mm_select( 'active', array( '1' => 'Активна', '0' => 'Неактивна' ), (string) (int) $c->active ) . '</label>';
+	}
+	echo '</div><button class="mfd-btn" type="submit">Запази</button></form>';
+}
