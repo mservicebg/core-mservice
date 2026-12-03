@@ -34,6 +34,7 @@ class MemDB{public $prefix='wp_';public $insert_id=0;public $t=[];public $q=[];
   if(preg_match("/FROM wp_mm_movements WHERE variant_id=(\d+) AND source='import' AND doc_ref='(.*?)'/",$q,$m)){foreach($this->t['movements'] as $r)if($r->variant_id==$m[1]&&$r->source=='import'&&$r->doc_ref===stripslashes($m[2]))return $r->id;return null;}
   if(preg_match("/FROM wp_mf_entries WHERE source='(.*?)' AND source_ref='(.*?)'/",$q,$m)){foreach($this->t['mf_entries'] as $r)if($r->source===$m[1]&&$r->source_ref===$m[2])return $r->id;return null;}
   if(preg_match("/FROM wp_mm_materials WHERE sku_base='(.*?)'/",$q,$m)){foreach($this->t['materials'] as $r)if(($r->sku_base??'')===$m[1])return $r->id;return null;}
+  if(preg_match("/FROM wp_mm_categories WHERE LOWER\(name\)='(.*?)'/u",$q,$m)){foreach($this->t['categories'] as $r)if(mb_strtolower($r->name)===stripslashes($m[1]))return $r->id;return null;}
   if(preg_match('/SELECT kind FROM wp_mm_materials WHERE id=(\d+)/',$q,$m))return $this->t['materials'][$m[1]]->kind;
   return 0;}
  function get_row($q){$this->q[]=$q;
@@ -43,6 +44,7 @@ class MemDB{public $prefix='wp_';public $insert_id=0;public $t=[];public $q=[];
   if(preg_match('/FROM wp_mm_variants WHERE id=(\d+)/',$q,$m))return $this->t['variants'][$m[1]]??null;
   if(strpos($q,'JOIN wp_mm_materials')!==false&&preg_match("/supplier_id=(\d+) AND v.supplier_code='(.*?)'/",$q,$m)){foreach($this->t['variants'] as $v){$mt=$this->t['materials'][$v->material_id];if($mt->supplier_id==$m[1]&&$v->supplier_code===$m[2]){$o=clone $v;$o->name=$mt->name;return $o;}}return null;}
   return null;}
+ function get_col($q){return [];}
  function get_results($q){$this->q[]=$q;
   if(preg_match('/FROM wp_mm_categories/',$q))return array_values($this->t['categories']);
   if(preg_match('/FROM wp_mm_variants WHERE material_id=(\d+)/',$q,$m))return $this->rows('variants',function($r)use($m){return $r->material_id==$m[1];});
@@ -83,9 +85,9 @@ t('preview 0.50104',strpos($h,'0,50')!==false);
 $_POST=['token'=>$tok,'ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,11,1)]; $u=call('mm_handle_import_apply'); t('needs names',strpos($u,'e_imp_new')!==false&&count($wpdb->t['materials'])===0);
 // пълно прилагане
 $names=[];$cats=[];for($i=0;$i<8;$i++){$names[$i]='Мат '.$i;$cats[$i]=1;}
-$_POST=['token'=>$tok,'date'=>'2026-11-27','ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,11,1),'name'=>$names,'cat'=>$cats,'catalog'=>'0'];
+$_POST=['token'=>$tok,'date'=>'2026-11-27','ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,11,1),'name'=>$names,'cat'=>$cats,'newcat'=>[0=>'Нова кат',1=>'нова КАТ'],'catalog'=>'0'];
 $u=call('mm_handle_import_apply');
-t('materials 8',count($wpdb->t['materials'])===8); t('variants 11',count($wpdb->t['variants'])===11); t('movements 11',count($wpdb->t['movements'])===11);
+t('new cat created once',count($wpdb->t['categories'])===2&&$wpdb->t['categories'][2]->name==='Нова кат'&&$wpdb->t['categories'][2]->code!==''); t('materials 8',count($wpdb->t['materials'])===8); t('variants 11',count($wpdb->t['variants'])===11); t('movements 11',count($wpdb->t['movements'])===11);
 $stock=0;foreach($wpdb->t['variants'] as $v)$stock+=$v->stock_qty; t('stock total 78',near($stock,78));
 $v=null;foreach($wpdb->t['variants'] as $x)if($x->supplier_code==='109929')$v=$x; t('cost SUB-002A',$v&&near((float)$v->avg_cost,3.74549)&&near((float)$v->stock_qty,10));
 t('photos',count(array_filter($wpdb->t['variants'],function($x){return $x->photo_id>0;}))===11);

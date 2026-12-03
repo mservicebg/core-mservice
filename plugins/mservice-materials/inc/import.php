@@ -103,6 +103,23 @@ function mm_import_sku_base( $prefix, $model ) {
 	return substr( strtoupper( preg_replace( '/[^A-Za-z0-9._-]/', '', $prefix . '-' . $model ) ), 0, 40 );
 }
 
+/** Категория по име: връща съществуваща (без значение от регистъра) или създава нова с автоматичен код. */
+function mm_import_category( $name ) {
+	global $wpdb;
+	$name = trim( sanitize_text_field( (string) $name ) );
+	if ( '' === $name ) {
+		return 0;
+	}
+	$t  = mm_table( 'categories' );
+	$id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $t WHERE LOWER(name)=%s LIMIT 1", mb_strtolower( $name ) ) );
+	if ( $id ) {
+		return $id;
+	}
+	$taken = $wpdb->get_col( "SELECT code FROM $t" );
+	$ok    = $wpdb->insert( $t, array( 'name' => mb_substr( $name, 0, 190 ), 'parent_id' => 0, 'code' => mm_unique_code( $name, (array) $taken ), 'active' => 1 ) );
+	return false === $ok ? 0 : (int) $wpdb->insert_id;
+}
+
 function mm_import_done( $variant_id, $doc_ref ) {
 	global $wpdb;
 	return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . mm_table( 'movements' ) . " WHERE variant_id=%d AND source='import' AND doc_ref=%s LIMIT 1", (int) $variant_id, $doc_ref ) );
@@ -292,6 +309,7 @@ function mm_handle_import_apply() {
 	$plan    = mm_import_plan( $data, $sup, $ref, $ship, $alloc, $pick );
 	$names  = isset( $_POST['name'] ) && is_array( $_POST['name'] ) ? wp_unslash( $_POST['name'] ) : array();
 	$cats   = isset( $_POST['cat'] ) && is_array( $_POST['cat'] ) ? wp_unslash( $_POST['cat'] ) : array();
+	$newcat = isset( $_POST['newcat'] ) && is_array( $_POST['newcat'] ) ? wp_unslash( $_POST['newcat'] ) : array();
 	$use_ct = '1' === (string) mm_post( 'catalog', '0' ) && ! empty( $imp['catalog'] );
 
 	// Всички нови модели трябва да имат име и категория, преди да се запише каквото и да е.
@@ -308,13 +326,30 @@ function mm_handle_import_apply() {
 		if ( $any && ! $g['material_id'] ) {
 			$nm = isset( $names[ $mi ] ) && is_scalar( $names[ $mi ] ) ? trim( sanitize_text_field( (string) $names[ $mi ] ) ) : '';
 			$ct = isset( $cats[ $mi ] ) ? (int) $cats[ $mi ] : 0;
-			if ( '' === $nm || ! isset( $cat_ok[ $ct ] ) ) {
+			$nc = isset( $newcat[ $mi ] ) && is_scalar( $newcat[ $mi ] ) ? trim( sanitize_text_field( (string) $newcat[ $mi ] ) ) : '';
+			if ( '' === $nm || ( ! isset( $cat_ok[ $ct ] ) && '' === $nc ) ) {
 				mm_back( 'import', 'e_imp_new', array( 'mm_tok' => $token ) );
 			}
 		}
 		$mi++;
 	}
 
+	// Новите категории се създават след като всичко е проверено (по име, без дубликати).
+	foreach ( $plan['models'] as $model => $g ) {
+		$i = array_search( $model, array_keys( $plan['models'] ), true );
+		$nc = isset( $newcat[ $i ] ) && is_scalar( $newcat[ $i ] ) ? trim( sanitize_text_field( (string) $newcat[ $i ] ) ) : '';
+		$any = false;
+		foreach ( $g['rows'] as $ri ) {
+			$any = $any || $plan['rows'][ $ri ]['picked'];
+		}
+		if ( $any && ! $g['material_id'] && '' !== $nc ) {
+			$cid = mm_import_category( $nc );
+			if ( ! $cid ) {
+				mm_back( 'import', 'e_db', array( 'mm_tok' => $token ) );
+			}
+			$cats[ $i ] = $cid;
+		}
+	}
 	$stat = array( 'new_mat' => 0, 'new_var' => 0, 'moved' => 0, 'skipped' => 0, 'photos' => 0, 'errors' => array() );
 	$mi   = 0;
 	$ct_n = 0;
@@ -493,7 +528,7 @@ function mm_import_messages() {
 		'e_imp_fin'    => 'Плъгинът „Финанси“ не е активен. Активирайте го и опитайте пак.',
 		'e_imp_engine' => 'Таблиците не са InnoDB: транзакциите не са безопасни. Импортът е спрян.',
 		'e_imp_none'   => 'Изберете поне една позиция за импорт.',
-		'e_imp_new'    => 'За всеки нов материал попълнете име и изберете категория.',
+		'e_imp_new'    => 'За всеки нов материал попълнете име и изберете категория (или въведете нова).',
 	);
 }
 
@@ -578,7 +613,8 @@ function mm_import_preview( $token, array $st ) {
 		echo '<div class="mm-card"><h3 class="mm-h2">' . esc_html( $model ) . ( $g['material_id'] ? ' → съществуващ материал: ' . $g['material_name'] : ' → нов материал (SKU ' . mm_import_sku_base( $imp['code'], $model ) . ')' ) . '</h3>';
 		if ( ! $g['material_id'] ) {
 			echo '<div class="mm-grid"><label>Име (напр. Химикалка). Към него се добавя „ - ' . esc_attr( $model ) . '“<input class="mfd-field" name="name[' . (int) $mi . ']" value="" maxlength="150" placeholder="Химикалка" required></label>';
-			echo '<label>Категория' . mm_select( 'cat[' . (int) $mi . ']', $cats, 0, '— изберете —' ) . '</label></div>';
+			echo '<label>Категория' . mm_select( 'cat[' . (int) $mi . ']', $cats, 0, '— изберете —' ) . '</label>';
+			echo '<label>…или нова категория<input class="mfd-field" name="newcat[' . (int) $mi . ']" maxlength="190" placeholder="напр. Химикалки"></label></div>';
 		}
 		echo '<table class="mfd-table mm-table"><thead><tr><th>Внеси</th><th></th><th>Код</th><th>Цвят</th><th class="num">Бр.</th><th class="num">Ред с ДДС</th><th class="num">Цена/бр.</th><th>Статус</th></tr></thead><tbody>';
 		foreach ( $g['rows'] as $ri ) {
