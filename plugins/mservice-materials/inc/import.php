@@ -100,17 +100,25 @@ function mm_import_done( $variant_id, $doc_ref ) {
  *
  * @return array rows[] (допълнени), models[] (група по модел)
  */
-function mm_import_plan( array $data, $supplier_id, $doc_ref, $ship, $ship_alloc ) {
+function mm_import_plan( array $data, $supplier_id, $doc_ref, $ship, $ship_alloc, $picked = null ) {
 	$totals = array();
 	foreach ( $data['rows'] as $i => $r ) {
-		$totals[ $i ] = (float) $r['total'];
+		if ( null === $picked || isset( $picked[ $i ] ) ) {
+			$totals[ $i ] = (float) $r['total'];
+		}
 	}
 	$share  = $ship_alloc ? mm_alloc_by_value( $totals, $ship ) : array_fill_keys( array_keys( $totals ), 0.0 );
+	foreach ( $data['rows'] as $i => $r ) {
+		if ( ! isset( $share[ $i ] ) ) {
+			$share[ $i ] = 0.0;
+		}
+	}
 	$models = array();
 	foreach ( $data['rows'] as $i => $r ) {
 		$line_total = (float) $r['total'] + $share[ $i ];
 		$r['cost']  = $r['qty'] > 0 ? $line_total / $r['qty'] : 0;
-		$r['share'] = $share[ $i ];
+		$r['share']  = $share[ $i ];
+		$r['picked'] = null === $picked || isset( $picked[ $i ] );
 		$hit        = mm_import_variant_by_code( $supplier_id, (string) $r['code'] );
 		$r['hit']   = $hit;
 		$r['done']  = $hit ? mm_import_done( $hit->id, $doc_ref ) : 0;
@@ -243,7 +251,19 @@ function mm_handle_import_apply() {
 	if ( ! $sup ) {
 		mm_back( 'import', 'e_db', array( 'mm_tok' => $token ) );
 	}
-	$plan   = mm_import_plan( $data, $sup, $ref, $ship, $alloc );
+	$pick = array();
+	if ( isset( $_POST['pick'] ) && is_array( $_POST['pick'] ) ) {
+		foreach ( array_keys( $_POST['pick'] ) as $k ) {
+			if ( is_numeric( $k ) && isset( $data['rows'][ (int) $k ] ) ) {
+				$pick[ (int) $k ] = true;
+			}
+		}
+	}
+	if ( ! $pick ) {
+		mm_back( 'import', 'e_imp_none', array( 'mm_tok' => $token ) );
+	}
+	$partial = count( $pick ) < count( $data['rows'] );
+	$plan    = mm_import_plan( $data, $sup, $ref, $ship, $alloc, $pick );
 	$names  = isset( $_POST['name'] ) && is_array( $_POST['name'] ) ? wp_unslash( $_POST['name'] ) : array();
 	$cats   = isset( $_POST['cat'] ) && is_array( $_POST['cat'] ) ? wp_unslash( $_POST['cat'] ) : array();
 	$use_ct = '1' === (string) mm_post( 'catalog', '0' ) && ! empty( $imp['catalog'] );
@@ -255,7 +275,11 @@ function mm_handle_import_apply() {
 	}
 	$mi = 0;
 	foreach ( $plan['models'] as $model => $g ) {
-		if ( ! $g['material_id'] ) {
+		$any = false;
+		foreach ( $g['rows'] as $ri ) {
+			$any = $any || $plan['rows'][ $ri ]['picked'];
+		}
+		if ( $any && ! $g['material_id'] ) {
 			$nm = isset( $names[ $mi ] ) && is_scalar( $names[ $mi ] ) ? trim( sanitize_text_field( (string) $names[ $mi ] ) ) : '';
 			$ct = isset( $cats[ $mi ] ) ? (int) $cats[ $mi ] : 0;
 			if ( '' === $nm || ! isset( $cat_ok[ $ct ] ) ) {
@@ -275,6 +299,9 @@ function mm_handle_import_apply() {
 		$mi++;
 		foreach ( $g['rows'] as $ri ) {
 			$r   = $plan['rows'][ $ri ];
+			if ( ! $r['picked'] ) {
+				continue;
+			}
 			$vid = $r['hit'] ? (int) $r['hit']->id : 0;
 			if ( ! $vid ) {
 				if ( ! $mid ) {
@@ -375,6 +402,17 @@ function mm_handle_import_apply() {
 		}
 		$grand = mm_parse_decimal( (string) ( isset( $data['grand'] ) ? $data['grand'] : '' ) );
 		$items = ( null !== $grand && $grand > 0 && abs( $grand - (float) $data['sum'] ) <= 0.5 ) ? $grand : (float) $data['sum'];
+		$fref  = (string) $data['order'];
+		if ( $partial ) {
+			$items = 0.0;
+			$codes = array();
+			foreach ( array_keys( $pick ) as $k ) {
+				$items  += (float) $data['rows'][ $k ]['total'];
+				$codes[] = (string) $data['rows'][ $k ]['code'];
+			}
+			sort( $codes );
+			$fref = $data['order'] . '-' . substr( md5( implode( ',', $codes ) ), 0, 8 );
+		}
 		$e1    = mf_record_entry(
 			array(
 				'type'       => 'expense',
@@ -383,8 +421,8 @@ function mm_handle_import_apply() {
 				'category'   => 'Материали',
 				'party'      => $imp['supplier'],
 				'source'     => 'import-' . $st['importer'],
-				'source_ref' => (string) $data['order'],
-				'note'       => 'Доставка на материали' . ( $alloc && $ship > 0 ? ' (вкл. транспорт)' : '' ),
+				'source_ref' => $fref,
+				'note'       => 'Доставка на материали' . ( $partial ? ' (избрани позиции)' : '' ) . ( $alloc && $ship > 0 ? ' (вкл. транспорт)' : '' ),
 			)
 		);
 		$stat['finance'] = is_wp_error( $e1 ) ? 'err' : ( 'exists' === $e1 ? 'exists' : 'ok' );
@@ -397,7 +435,7 @@ function mm_handle_import_apply() {
 					'category'   => 'Доставка',
 					'party'      => $imp['supplier'],
 					'source'     => 'import-' . $st['importer'],
-					'source_ref' => $data['order'] . '-ship',
+					'source_ref' => $fref . '-ship',
 					'note'       => 'Транспорт към ' . $ref,
 				)
 			);
@@ -422,6 +460,7 @@ function mm_import_messages() {
 		'e_imp_gone'   => 'Прегледът е изтекъл. Качете PDF отново.',
 		'e_imp_fin'    => 'Плъгинът „Финанси“ не е активен. Активирайте го и опитайте пак.',
 		'e_imp_engine' => 'Таблиците не са InnoDB: транзакциите не са безопасни. Импортът е спрян.',
+		'e_imp_none'   => 'Изберете поне една позиция за импорт.',
 		'e_imp_new'    => 'За всеки нов материал попълнете име и изберете категория.',
 	);
 }
@@ -500,6 +539,7 @@ function mm_import_preview( $token, array $st ) {
 	}
 
 	mm_form_open( 'mm_import_apply' );
+	echo '<p class="mm-hint">Махнете отметката на позициите, които не искате (спрени от производство, ненужни). Неотметнатите не се създават, не се заприходяват и не влизат в разхода. Останалите можете да импортирате по-късно от същия PDF.</p>';
 	echo '<input type="hidden" name="token" value="' . esc_attr( $token ) . '">';
 	$mi = 0;
 	foreach ( $plan['models'] as $model => $g ) {
@@ -508,7 +548,7 @@ function mm_import_preview( $token, array $st ) {
 			echo '<div class="mm-grid"><label>Име на материала<input class="mfd-field" name="name[' . (int) $mi . ']" value="' . esc_attr( $model ) . '" maxlength="190" required></label>';
 			echo '<label>Категория' . mm_select( 'cat[' . (int) $mi . ']', $cats, 0, '— изберете —' ) . '</label></div>';
 		}
-		echo '<table class="mfd-table mm-table"><thead><tr><th></th><th>Код</th><th>Цвят</th><th class="num">Бр.</th><th class="num">Ред с ДДС</th><th class="num">Цена/бр.</th><th>Статус</th></tr></thead><tbody>';
+		echo '<table class="mfd-table mm-table"><thead><tr><th>Внеси</th><th></th><th>Код</th><th>Цвят</th><th class="num">Бр.</th><th class="num">Ред с ДДС</th><th class="num">Цена/бр.</th><th>Статус</th></tr></thead><tbody>';
 		foreach ( $g['rows'] as $ri ) {
 			$r   = $plan['rows'][ $ri ];
 			$img = ! empty( $r['embedded'] ) ? '<img src="data:image/png;base64,' . esc_attr( $r['embedded'] ) . '" alt="" width="40" height="40">' : '<span class="mm-nophoto">▤</span>';
@@ -517,7 +557,7 @@ function mm_import_preview( $token, array $st ) {
 			} else {
 				$status = 'нов вариант';
 			}
-			echo '<tr><td>' . $img . '</td><td>' . esc_html( $r['code'] ) . '</td><td>' . esc_html( $r['color'] ) . '</td><td class="num">' . (int) $r['qty'] . '</td><td class="num">' . esc_html( mm_money( $r['total'] ) ) . '</td><td class="num">' . esc_html( mm_cost_fmt( $r['cost'] ) ) . '</td><td>' . esc_html( $status ) . '</td></tr>';
+			echo '<tr><td><input type="checkbox" name="pick[' . (int) $ri . ']" value="1"' . ( $r['done'] ? '' : ' checked' ) . ' aria-label="Внеси"></td><td>' . $img . '</td><td>' . esc_html( $r['code'] ) . '</td><td>' . esc_html( $r['color'] ) . '</td><td class="num">' . (int) $r['qty'] . '</td><td class="num">' . esc_html( mm_money( $r['total'] ) ) . '</td><td class="num">' . esc_html( mm_cost_fmt( $r['cost'] ) ) . '</td><td>' . esc_html( $status ) . '</td></tr>';
 		}
 		echo '</tbody></table></div>';
 		$mi++;

@@ -78,10 +78,10 @@ ob_start(); $_GET=['mm_tok'=>$tok]; mm_screen_import(); $h=ob_get_clean();
 t('preview models',substr_count($h,'→ нов материал')===8); t('preview thumbs',substr_count($h,'data:image/png')===11); t('preview no write',count($wpdb->t['materials'])===0&&count($wpdb->t['mf_entries'])===0);
 t('preview 0.50104',strpos($h,'0,50')!==false);
 // без име/категория -> спира преди записа
-$_POST=['token'=>$tok,'ship'=>'0','ship_alloc'=>'1']; $u=call('mm_handle_import_apply'); t('needs names',strpos($u,'e_imp_new')!==false&&count($wpdb->t['materials'])===0);
+$_POST=['token'=>$tok,'ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,11,1)]; $u=call('mm_handle_import_apply'); t('needs names',strpos($u,'e_imp_new')!==false&&count($wpdb->t['materials'])===0);
 // пълно прилагане
 $names=[];$cats=[];for($i=0;$i<8;$i++){$names[$i]='Мат '.$i;$cats[$i]=1;}
-$_POST=['token'=>$tok,'date'=>'2026-11-27','ship'=>'0','ship_alloc'=>'1','name'=>$names,'cat'=>$cats,'catalog'=>'0'];
+$_POST=['token'=>$tok,'date'=>'2026-11-27','ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,11,1),'name'=>$names,'cat'=>$cats,'catalog'=>'0'];
 $u=call('mm_handle_import_apply');
 t('materials 8',count($wpdb->t['materials'])===8); t('variants 11',count($wpdb->t['variants'])===11); t('movements 11',count($wpdb->t['movements'])===11);
 $stock=0;foreach($wpdb->t['variants'] as $v)$stock+=$v->stock_qty; t('stock total 78',near($stock,78));
@@ -92,16 +92,21 @@ t('transient cleared',mm_import_state($tok)===null);
 // повторно качване на същата поръчка: всичко е „вече заприходено“, нищо не се удвоява
 $_FILES['pdf']['tmp_name']='/tmp/t/o.pdf'; $_POST=['importer'=>'maxpen']; $u=call('mm_handle_import_upload'); preg_match('/mm_tok=(\w+)/',$u,$m); $tok2=$m[1];
 ob_start(); $_GET=['mm_tok'=>$tok2]; mm_screen_import(); $h=ob_get_clean(); t('rerun preview done',substr_count($h,'вече заприходено')===11&&substr_count($h,'→ съществуващ материал')===8);
-$_POST=['token'=>$tok2,'ship'=>'0','ship_alloc'=>'1']; call('mm_handle_import_apply');
+$_POST=['token'=>$tok2,'ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,11,1)]; call('mm_handle_import_apply');
 $stock=0;foreach($wpdb->t['variants'] as $v)$stock+=$v->stock_qty; t('rerun no double',near($stock,78)&&count($wpdb->t['movements'])===11&&count($wpdb->t['materials'])===8&&count($wpdb->t['mf_entries'])===1);
 // транспорт, разпределен по стойност
 $wpdb2=null; $_POST=['importer'=>'maxpen']; $u=call('mm_handle_import_upload');
 // нова поръчка с друг номер: имитираме с промяна на данните
 preg_match('/mm_tok=(\w+)/',$u,$m);$tok3=$m[1];$s=$GLOBALS['T']['mm_imp_'.$tok3];$s['data']['order']='99999';$GLOBALS['T']['mm_imp_'.$tok3]=$s;
-$_POST=['token'=>$tok3,'ship'=>'6,00','ship_alloc'=>'1']; call('mm_handle_import_apply');
+$_POST=['token'=>$tok3,'ship'=>'6,00','ship_alloc'=>'1','pick'=>array_fill(0,11,1)]; call('mm_handle_import_apply');
 $stock=0;foreach($wpdb->t['variants'] as $v)$stock+=$v->stock_qty; t('2nd order doubles stock',near($stock,156));
 $last=end($wpdb->t['movements']); $mvs=array_values($wpdb->t['movements']); $tot=0;for($i=11;$i<22;$i++)$tot+=$mvs[$i]->unit_cost*$mvs[$i]->qty; t('ship allocated to cent',near($tot,115.1147+6.0,0.01));
 $ents=array_values($wpdb->t['mf_entries']); t('finance 2nd incl ship',count($ents)===2&&near((float)$ents[1]->amount,121.1452));
+// частичен избор: само 2 позиции от нова поръчка
+$_POST=['importer'=>'maxpen']; $u=call('mm_handle_import_upload'); preg_match('/mm_tok=(\w+)/',$u,$m);$tok4=$m[1];$s=$GLOBALS['T']['mm_imp_'.$tok4];$s['data']['order']='77777';$GLOBALS['T']['mm_imp_'.$tok4]=$s;
+$_POST=['token'=>$tok4,'date'=>'2026-11-28','ship'=>'0','ship_alloc'=>'1','pick'=>[8=>1,9=>1]]; $before=count($wpdb->t['movements']); call('mm_handle_import_apply');
+t('partial moves 2',count($wpdb->t['movements'])===$before+2); $en=array_values($wpdb->t['mf_entries']); $le=end($en); t('partial expense',near((float)$le->amount,37.4549+43.4997)&&strpos($le->source_ref,'77777-')===0);
+$_POST=['importer'=>'maxpen']; $u=call('mm_handle_import_upload'); preg_match('/mm_tok=(\w+)/',$u,$m);$tok5=$m[1]; $_POST=['token'=>$tok5,'ship'=>'0','pick'=>[]]; $u=call('mm_handle_import_apply'); t('none picked',strpos($u,'e_imp_none')!==false);
 // ръчен запис
-$_POST=['type'=>'income','amount'=>'10,50','date'=>'2026-12-01','category'=>'Тест']; call('mf_handle_add'); call(function(){$_POST['amount']='5';mf_handle_add();}); t('manual two',count($wpdb->t['mf_entries'])===4);
+$_POST=['type'=>'income','amount'=>'10,50','date'=>'2026-12-01','category'=>'Тест']; call('mf_handle_add'); call(function(){$_POST['amount']='5';mf_handle_add();}); t('manual two',count($wpdb->t['mf_entries'])===5);
 echo "ok=$ok bad=$bad\n";
