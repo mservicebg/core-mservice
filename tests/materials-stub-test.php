@@ -57,6 +57,10 @@ $v=mm_value_rows([['stock'=>10,'avg'=>0.5,'fallback'=>0.4,'group'=>'A'],['stock'
 t('value total', near($v['total'],13)&&$v['missing']===1&&near($v['groups']['A'],5)&&near($v['groups']['B'],8));
 t('money fmt', mm_money(1234.5)==='1 234,50 €'); t('cost fmt small', mm_cost_fmt(0.0019)==='0,0019 €'); t('qty fmt', mm_qty_fmt(50)==='50'&&mm_qty_fmt(1.5)==='1,5'&&mm_qty_fmt(0)==='0');
 
+// автоматичен код на категория
+t('code basic', mm_unique_code('Химикали',[])==='ХИМ'); t('code taken longer', mm_unique_code('Химикали',['ХИМ'])==='ХИМИ');
+t('code taken twice', mm_unique_code('Химикали',['ХИМ','ХИМИ'])==='ХИМИК'); t('code short name', mm_unique_code('Аб',['АБ'])==='АБ2');
+t('code empty name', mm_unique_code('!!!',[])==='КАТ'); t('code latin', mm_unique_code('Cups',[])==='CUP');
 // регистрация
 $m=mm_register_module([]); t('module reg', $m[0]['slug']==='materials' && count($m[0]['screens'])===8);
 foreach($m[0]['screens'] as $s){ t('callable '.$s['slug'], is_callable($s['callback'])); }
@@ -64,7 +68,7 @@ foreach($m[0]['screens'] as $s){ t('callable '.$s['slug'], is_callable($s['callb
 // екрани с празни и със запълнени данни
 function render($fn){ob_start();$fn();return ob_get_clean();}
 $wpdb->rows=[]; $o=render('mm_screen_list'); t('list empty', strpos($o,'Примерни материали')!==false);
-$row=(object)['id'=>5,'material_id'=>2,'label'=>'Червен','sku'=>'ХИМ-0001-ЧЕР','photo_id'=>7,'mphoto'=>0,'min_qty'=>'10.0000','stock_qty'=>'4.0000','avg_cost'=>'0.400000','mname'=>'<script>x</script>Химикал','base_unit'=>'бр','price_gross'=>'20','purchase_size'=>'50','purchase_unit'=>'кутия','supplier_sku'=>'S1','cname'=>'Химикали','sname'=>'Доставчик "А"','name'=>'Х','parent_id'=>0,'code'=>'ХИМ','active'=>1,'phone'=>'','website'=>'','note'=>''];
+$row=(object)['id'=>5,'material_id'=>2,'label'=>'Червен','sku'=>'ХИМ-0001-ЧЕР','photo_id'=>7,'mphoto'=>0,'min_qty'=>'10.0000','stock_qty'=>'4.0000','avg_cost'=>'0.400000','mname'=>'<script>x</script>Химикал','base_unit'=>'бр','price_gross'=>'20','purchase_size'=>'50','purchase_unit'=>'кутия','supplier_sku'=>'S1','kind'=>'stock','cname'=>'Химикали','sname'=>'Доставчик "А"','name'=>'Х','parent_id'=>0,'code'=>'ХИМ','active'=>1,'phone'=>'','website'=>'','note'=>''];
 $wpdb->rows=[$row]; $o=render('mm_screen_list');
 t('list row', strpos($o,'ХИМ-0001-ЧЕР')!==false && strpos($o,'mm-low')!==false && strpos($o,'0,4000 €')!==false);
 t('list escapes', strpos($o,'<script>')===false && strpos($o,'&lt;script&gt;')!==false);
@@ -72,6 +76,7 @@ t('list zoom link', strpos($o,'class="mm-zoom"')!==false);
 $_GET=['mm_err'=>'e_sup']; $o=render('mm_screen_list'); t('notice err', strpos($o,'Доставчикът е задължителен')!==false);
 $_GET=['mm_ok'=>'<b>hack</b>']; $o=render('mm_screen_list'); t('notice unknown ignored', strpos($o,'hack')===false); $_GET=[];
 $_GET=['q'=>"x' OR 1=1 --"]; $wpdb->log=[]; render('mm_screen_list'); $found=false; foreach($wpdb->log as $q){ if(strpos($q,"x\\' OR 1=1")!==false) $found=true; } t('search is escaped', $found); $_GET=[];
+$svc=clone $row; $svc->kind='service'; $svc->id=9; $svc->sku='ПЕЧ-0001'; $wpdb->rows=[$svc]; $o=render('mm_screen_list'); t('service row', strpos($o,'услуга')!==false && strpos($o,'mm-low')===false && strpos($o,'Движение')===false); $wpdb->rows=[$row];
 $o=render('mm_screen_move'); t('move form', strpos($o,'name="variant_id"')!==false && strpos($o,'Вход')!==false);
 $o=render('mm_screen_count'); t('count form', strpos($o,'name="actual[5]"')!==false);
 $o=render('mm_screen_value'); t('value screen', strpos($o,'Пари в материали')!==false);

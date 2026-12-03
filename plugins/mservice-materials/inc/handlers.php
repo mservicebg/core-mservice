@@ -34,6 +34,8 @@ function mm_messages() {
 		'e_code'   => 'Кодът трябва да има поне 2 букви или цифри и да е уникален.',
 		'e_db'     => 'Записът не успя. Опитайте отново.',
 		'e_none'   => 'Няма какво да се запише.',
+		'e_kind'   => 'Невалиден вид материал.',
+		'e_service' => 'Услугите не се водят на склад.',
 		'e_stock'  => 'Няма достатъчно количество на склада.',
 		'e_qty'    => 'Невалидно количество или цена.',
 	);
@@ -109,6 +111,7 @@ function mm_handle_save_material() {
 	$price = mm_parse_decimal( mm_post( 'price' ) );
 	$rate = mm_parse_decimal( mm_post( 'vat_rate', '20' ) );
 	$with = '1' === (string) mm_post( 'price_with_vat', '1' ) ? 1 : 0;
+	$kind = 'service' === mm_post_text( 'kind' ) ? 'service' : 'stock';
 
 	if ( '' === $name ) {
 		mm_back( 'edit', 'e_name', $back );
@@ -141,6 +144,7 @@ function mm_handle_save_material() {
 		'category_id'   => $cat,
 		'supplier_id'   => $sup,
 		'name'          => $name,
+		'kind'          => $kind,
 		'base_unit'     => $unit,
 		'purchase_unit' => mm_post_text( 'purchase_unit' ),
 		'purchase_size' => mm_dec( $size ),
@@ -225,6 +229,10 @@ function mm_handle_move() {
 	if ( ! in_array( $type, array( 'in', 'out', 'adjust' ), true ) ) {
 		mm_back( 'move', 'e_none' );
 	}
+	$chk = mm_get_variant_rows( array( 'id' => $vid, 'kind' => 'stock' ), 1 );
+	if ( ! $chk ) {
+		mm_back( 'move', 'e_service' );
+	}
 	$qty  = mm_parse_decimal( mm_post( 'qty' ) );
 	$cost = mm_parse_decimal( mm_post( 'cost' ) );
 	if ( 'in' === $type && null === $cost ) {
@@ -256,7 +264,7 @@ function mm_handle_count() {
 		if ( null === $val ) {
 			continue; // празно = не се брои
 		}
-		$vr = mm_get_variant_rows( array( 'id' => (int) $vid ), 1 );
+		$vr = mm_get_variant_rows( array( 'id' => (int) $vid, 'kind' => 'stock' ), 1 );
 		if ( ! $vr ) {
 			continue;
 		}
@@ -302,16 +310,8 @@ function mm_handle_save_category() {
 	mm_guard( 'mm_save_category', 'manage_options', 'categories' );
 	$id   = (int) mm_post( 'id', 0 );
 	$name = mm_post_text( 'name' );
-	$code = mm_clean_code( mm_post_text( 'code' ), 6 );
 	if ( '' === $name ) {
 		mm_back( 'categories', 'e_name' );
-	}
-	if ( function_exists( 'mb_strlen' ) ? mb_strlen( $code, 'UTF-8' ) < 2 : strlen( $code ) < 2 ) {
-		mm_back( 'categories', 'e_code' );
-	}
-	$dupe = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . mm_table( 'categories' ) . ' WHERE code=%s AND id<>%d', $code, $id ) );
-	if ( $dupe ) {
-		mm_back( 'categories', 'e_code' );
 	}
 	$parent = (int) mm_post( 'parent_id', 0 );
 	if ( $parent ) {
@@ -322,12 +322,12 @@ function mm_handle_save_category() {
 	}
 	$data = array( 'name' => $name, 'parent_id' => $parent, 'active' => mm_post( 'active', '1' ) === '0' ? 0 : 1 );
 	if ( $id ) {
-		// Кодът не се сменя, ако вече има материали (SKU остават непроменени, но кодът е само за нови).
-		$data['code'] = $code;
+		// Кодът се дава веднъж и не се променя: SKU на съществуващите материали остават същите.
 		$ok = $wpdb->update( mm_table( 'categories' ), $data, array( 'id' => $id ) );
 	} else {
-		$data['code'] = $code;
-		$ok = $wpdb->insert( mm_table( 'categories' ), $data );
+		$taken        = $wpdb->get_col( 'SELECT code FROM ' . mm_table( 'categories' ) );
+		$data['code'] = mm_unique_code( $name, (array) $taken );
+		$ok           = $wpdb->insert( mm_table( 'categories' ), $data );
 	}
 	if ( false === $ok ) {
 		mm_back( 'categories', 'e_db' );
@@ -359,13 +359,15 @@ function mm_handle_seed() {
 	$samples = array(
 		array( 'ХИМ', 'Химикал метален (пример)', 'бр', 'кутия', 50, 20.00, array( 'Черен', 'Син', 'Червен' ), 20 ),
 		array( 'ЧАШ', 'Чаша за сублимация (пример)', 'бр', 'кашон', 36, 54.00, array(), 12 ),
-		array( 'ПЕЧ', 'DTF печат (пример)', 'см²', 'м²', 10000, 19.00, array(), 0 ),
+		array( 'ПЕЧ', 'DTF печат (пример)', 'см²', 'м²', 10000, 19.00, array(), 0, 'service' ),
+		array( 'ПЕЧ', 'UV DTF печат (пример)', 'см²', 'м²', 10000, 50.00, array(), 0, 'service' ),
 	);
 	foreach ( $samples as $s ) {
 		$p = mm_prices( $s[5], 1, 20 );
 		$id = mm_create_material( array(
 			'category_id' => $cats[ $s[0] ], 'supplier_id' => $sup, 'name' => $s[1], 'base_unit' => $s[2],
 			'purchase_unit' => $s[3], 'purchase_size' => mm_dec( $s[4] ), 'vat_rate' => '20.00', 'price_with_vat' => 1,
+			'kind' => isset( $s[8] ) ? $s[8] : 'stock',
 			'price_net' => mm_dec( $p['net'] ), 'price_vat' => mm_dec( $p['vat'] ), 'price_gross' => mm_dec( $p['gross'] ),
 			'photo_id' => 0,
 		), $s[6], (float) $s[7] );

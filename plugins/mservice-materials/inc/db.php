@@ -48,6 +48,7 @@ function mm_install() {
   category_id bigint(20) unsigned NOT NULL,
   supplier_id bigint(20) unsigned NOT NULL,
   name varchar(190) NOT NULL,
+  kind varchar(10) NOT NULL DEFAULT 'stock',
   sku_base varchar(40) NOT NULL,
   base_unit varchar(8) NOT NULL DEFAULT 'бр',
   purchase_unit varchar(60) NOT NULL DEFAULT '',
@@ -164,11 +165,15 @@ function mm_get_variant_rows( array $filters = array(), $limit = 500 ) {
 	if ( ! empty( $filters['low'] ) ) {
 		$where[] = '(v.min_qty>0 AND v.stock_qty<v.min_qty)';
 	}
+	if ( ! empty( $filters['kind'] ) ) {
+		$where[] = 'm.kind=%s';
+		$args[]  = $filters['kind'];
+	}
 	if ( ! empty( $filters['id'] ) ) {
 		$where[] = 'v.id=%d';
 		$args[]  = (int) $filters['id'];
 	}
-	$sql = "SELECT v.*, m.name AS mname, m.base_unit, m.photo_id AS mphoto, m.price_gross, m.purchase_size,
+	$sql = "SELECT v.*, m.name AS mname, m.kind, m.base_unit, m.photo_id AS mphoto, m.price_gross, m.purchase_size,
 	  m.purchase_unit, m.supplier_sku, c.name AS cname, s.name AS sname
 	  FROM $v v JOIN $m m ON m.id=v.material_id
 	  LEFT JOIN $c c ON c.id=m.category_id
@@ -187,13 +192,13 @@ function mm_count_low() {
 	global $wpdb;
 	$v = mm_table( 'variants' );
 	$m = mm_table( 'materials' );
-	return (int) $wpdb->get_var( "SELECT COUNT(*) FROM $v v JOIN $m m ON m.id=v.material_id WHERE m.active=1 AND v.active=1 AND v.min_qty>0 AND v.stock_qty<v.min_qty" );
+	return (int) $wpdb->get_var( "SELECT COUNT(*) FROM $v v JOIN $m m ON m.id=v.material_id WHERE m.active=1 AND m.kind='stock' AND v.active=1 AND v.min_qty>0 AND v.stock_qty<v.min_qty" );
 }
 
 /** @return array{total:float,missing:int,groups:array} */
 function mm_stock_value() {
 	$rows = array();
-	foreach ( mm_get_variant_rows( array(), 5000 ) as $r ) {
+	foreach ( mm_get_variant_rows( array( 'kind' => 'stock' ), 5000 ) as $r ) {
 		$rows[] = array(
 			'stock'    => $r->stock_qty,
 			'avg'      => $r->avg_cost,
@@ -312,6 +317,11 @@ function mm_record_movement( $variant_id, $type, $qty, $cost, array $meta = arra
 	if ( ! $row ) {
 		$wpdb->query( 'ROLLBACK' );
 		return new WP_Error( 'mm_novariant', 'Вариантът не е намерен.' );
+	}
+	$kind = $wpdb->get_var( $wpdb->prepare( 'SELECT kind FROM ' . mm_table( 'materials' ) . ' WHERE id=%d', (int) $row->material_id ) );
+	if ( 'service' === $kind ) {
+		$wpdb->query( 'ROLLBACK' );
+		return new WP_Error( 'mm_service', 'Услугите не се водят на склад.' );
 	}
 	$res = mm_apply_movement( $type, (float) $row->stock_qty, (float) $row->avg_cost, $qty, $cost );
 	if ( ! $res['ok'] ) {

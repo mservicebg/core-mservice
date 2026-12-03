@@ -42,3 +42,9 @@ a.mfd-card:hover{border-color:var(--acc)}
 .mfd-burger{display:inline-block}
 .mfd-top,.mfd-content{padding-left:16px;padding-right:16px}
 }
+
+/* Връзки: четими и в двете теми (без синьото по подразбиране на браузъра) */
+.mfd-content a:not(.mfd-btn){color:var(--acc)}
+.mfd-content a:not(.mfd-btn):visited{color:var(--acc)}
+.mfd-content a.mfd-card,.mfd-content a.mfd-card:visited{color:var(--ink)}
+.mfd-alert a{color:inherit;text-decoration:underline}

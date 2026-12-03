@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MFD_VERSION', '0.1.1' );
+define( 'MFD_VERSION', '0.1.2' );
 define( 'MFD_DIR', get_template_directory() );
 define( 'MFD_URI', get_template_directory_uri() );
 

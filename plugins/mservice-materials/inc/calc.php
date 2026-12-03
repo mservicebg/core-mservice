@@ -154,3 +154,33 @@ function mm_qty_fmt( $v ) {
 	$s = rtrim( rtrim( number_format( (float) $v, 4, ',', ' ' ), '0' ), ',' );
 	return '' === $s ? '0' : $s;
 }
+
+/** Автоматичен код на категория от името: 3 букви, при заето се удължава или се слага цифра. */
+function mm_unique_code( $name, array $taken ) {
+	$clean = preg_replace( '/[^\p{L}\p{N}]/u', '', (string) $name );
+	$clean = function_exists( 'mb_strtoupper' ) ? mb_strtoupper( $clean, 'UTF-8' ) : strtoupper( $clean );
+	$len   = function_exists( 'mb_strlen' ) ? mb_strlen( $clean, 'UTF-8' ) : strlen( $clean );
+	$sub   = function ( $n ) use ( $clean ) {
+		return function_exists( 'mb_substr' ) ? mb_substr( $clean, 0, $n, 'UTF-8' ) : substr( $clean, 0, $n );
+	};
+	$taken = array_map( 'strval', $taken );
+	$cands = array();
+	if ( '' === $clean ) {
+		$cands[] = 'КАТ';
+	} else {
+		for ( $n = min( 3, $len ); $n <= min( 6, $len ); $n++ ) {
+			$cands[] = $sub( $n );
+		}
+	}
+	foreach ( $cands as $c ) {
+		if ( ! in_array( $c, $taken, true ) ) {
+			return $c;
+		}
+	}
+	$base = $cands[0];
+	$i = 2;
+	while ( in_array( $base . $i, $taken, true ) ) {
+		$i++;
+	}
+	return $base . $i;
+}

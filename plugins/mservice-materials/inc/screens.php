@@ -96,7 +96,7 @@ function mm_screen_list() {
 
 	echo '<table class="mfd-table mm-table"><thead><tr><th></th><th>Материал</th><th>SKU</th><th>Категория</th><th>Доставчик</th><th class="num">Остатък</th><th class="num">Минимум</th><th class="num">Цена/ед.</th><th></th></tr></thead><tbody>';
 	foreach ( $rows as $r ) {
-		$low  = (float) $r->min_qty > 0 && (float) $r->stock_qty < (float) $r->min_qty;
+		$low  = 'stock' === $r->kind && (float) $r->min_qty > 0 && (float) $r->stock_qty < (float) $r->min_qty;
 		$cost = (float) $r->avg_cost > 0 ? (float) $r->avg_cost : mm_row_fallback_cost( $r );
 		$name = $r->mname . ( '' !== $r->label ? ' · ' . $r->label : '' );
 		echo '<tr' . ( $low ? ' class="mm-low"' : '' ) . '>';
@@ -104,14 +104,17 @@ function mm_screen_list() {
 		echo '<td>' . esc_html( $name ) . '</td>';
 		echo '<td><span class="mfd-badge">' . esc_html( $r->sku ) . '</span></td>';
 		echo '<td>' . esc_html( (string) $r->cname ) . '</td><td>' . esc_html( (string) $r->sname ) . '</td>';
-		echo '<td class="num">' . esc_html( mm_qty_fmt( $r->stock_qty ) . ' ' . $r->base_unit ) . '</td>';
-		echo '<td class="num">' . ( (float) $r->min_qty > 0 ? esc_html( mm_qty_fmt( $r->min_qty ) ) : '–' ) . '</td>';
+		$svc = 'service' === $r->kind;
+		echo '<td class="num">' . ( $svc ? '<span class="mfd-badge">услуга</span>' : esc_html( mm_qty_fmt( $r->stock_qty ) . ' ' . $r->base_unit ) ) . '</td>';
+		echo '<td class="num">' . ( ! $svc && (float) $r->min_qty > 0 ? esc_html( mm_qty_fmt( $r->min_qty ) ) : '–' ) . '</td>';
 		echo '<td class="num">' . ( $cost > 0 ? esc_html( mm_cost_fmt( $cost ) ) : '–' ) . '</td>';
 		echo '<td class="mm-act">';
-		if ( $admin ) {
+		if ( $admin && ! $svc ) {
 			echo '<a href="' . esc_url( mm_url( 'move', array( 'mm_variant' => $r->id ) ) ) . '">Движение</a> ';
 		}
-		echo '<a href="' . esc_url( mm_url( 'history', array( 'mm_variant' => $r->id ) ) ) . '">История</a>';
+		if ( ! $svc ) {
+			echo '<a href="' . esc_url( mm_url( 'history', array( 'mm_variant' => $r->id ) ) ) . '">История</a>';
+		}
 		if ( $admin ) {
 			echo ' <a href="' . esc_url( mm_url( 'edit', array( 'mm_id' => $r->material_id ) ) ) . '">Редакция</a>';
 		}
@@ -148,12 +151,13 @@ function mm_screen_edit() {
 	echo '<input type="hidden" name="id" value="' . (int) $id . '">';
 	echo '<div class="mm-grid">';
 	echo '<label>Име<input class="mfd-field" name="name" required maxlength="190" value="' . esc_attr( $val( 'name' ) ) . '"></label>';
+	echo '<label>Вид' . mm_select( 'kind', array( 'stock' => 'Материал на склад', 'service' => 'Услуга (разход, без склад)' ), (string) $val( 'kind', 'stock' ) ) . '</label>';
 	echo '<label>Категория' . mm_select( 'category_id', mm_options( $cats ), $val( 'category_id' ) ) . '</label>';
 	echo '<label>Доставчик (задължителен)' . mm_select( 'supplier_id', mm_options( $sups ), $val( 'supplier_id' ) ) . '</label>';
 	echo '<label>Код на доставчика<input class="mfd-field" name="supplier_sku" maxlength="80" value="' . esc_attr( $val( 'supplier_sku' ) ) . '"></label>';
 	echo '<label>Базова единица' . mm_select( 'base_unit', array( 'бр' => 'бр', 'см²' => 'см²', 'см' => 'см' ), $val( 'base_unit', 'бр' ) ) . '</label>';
 	echo '<label>Единица на покупка<input class="mfd-field" name="purchase_unit" placeholder="кутия, ролка, лист" value="' . esc_attr( $val( 'purchase_unit' ) ) . '"></label>';
-	echo '<label>Размер на покупката (в базови единици)<input class="mfd-field" name="purchase_size" inputmode="decimal" required value="' . esc_attr( $m ? mm_qty_fmt( $m->purchase_size ) : '' ) . '"></label>';
+	echo '<label>Размер на покупката (в базови единици; за услуга: колко базови единици е една мерна единица на цената)<input class="mfd-field" name="purchase_size" inputmode="decimal" required value="' . esc_attr( $m ? mm_qty_fmt( $m->purchase_size ) : '' ) . '"></label>';
 	echo '<label>Цена на покупка<input class="mfd-field" name="price" inputmode="decimal" required value="' . esc_attr( '' === $price_shown ? '' : mm_qty_fmt( $price_shown ) ) . '"></label>';
 	echo '<label>Цената е въведена' . mm_select( 'price_with_vat', array( '1' => 'с ДДС', '0' => 'без ДДС' ), (string) $val( 'price_with_vat', 1 ) ) . '</label>';
 	echo '<label>Ставка ДДС' . mm_select( 'vat_rate', array( '20' => '20%', '0' => '0% (без ДДС)' ), (string) (int) $val( 'vat_rate', 20 ) ) . '</label>';
@@ -192,9 +196,9 @@ function mm_screen_edit() {
 
 function mm_screen_move() {
 	mm_notice();
-	$rows = mm_get_variant_rows( array(), 1000 );
+	$rows = mm_get_variant_rows( array( 'kind' => 'stock' ), 1000 );
 	if ( ! $rows ) {
-		echo '<div class="mfd-empty"><p>Няма материали.</p></div>';
+		echo '<div class="mfd-empty"><p>Няма материали на склад.</p></div>';
 		return;
 	}
 	$sel = (int) mm_get( 'mm_variant', 0 );
@@ -240,7 +244,7 @@ function mm_screen_history() {
 
 function mm_screen_count() {
 	mm_notice();
-	$rows = mm_get_variant_rows( array(), 2000 );
+	$rows = mm_get_variant_rows( array( 'kind' => 'stock' ), 2000 );
 	if ( ! $rows ) {
 		echo '<div class="mfd-empty"><p>Няма материали за броене.</p></div>';
 		return;
@@ -324,7 +328,11 @@ function mm_category_form( $c, array $tops ) {
 	mm_form_open( 'mm_save_category' );
 	echo '<input type="hidden" name="id" value="' . ( $c ? (int) $c->id : 0 ) . '"><div class="mm-grid">';
 	echo '<label>Име<input class="mfd-field" name="name" required maxlength="190" value="' . esc_attr( $c ? $c->name : '' ) . '"></label>';
-	echo '<label>Код (2–6 знака, влиза в SKU на нови материали)<input class="mfd-field" name="code" required maxlength="6" value="' . esc_attr( $c ? $c->code : '' ) . '"></label>';
+	if ( $c ) {
+		echo '<p class="mm-hint">Код: <span class="mfd-badge">' . esc_html( $c->code ) . '</span> (даден автоматично, не се променя)</p>';
+	} else {
+		echo '<p class="mm-hint">Кодът за SKU се създава автоматично от името.</p>';
+	}
 	unset( $tops[ $c ? $c->id : 0 ] );
 	echo '<label>Родителска категория' . mm_select( 'parent_id', $tops, $c ? $c->parent_id : 0, '(основна)' ) . '</label>';
 	if ( $c ) {
