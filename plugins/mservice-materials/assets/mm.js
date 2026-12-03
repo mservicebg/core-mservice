@@ -94,7 +94,23 @@
 	function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 	function store(k, v) { try { if (v === undefined) { return window.localStorage.getItem(k); } window.localStorage.setItem(k, v); } catch (e) { return null; } return null; }
 
-	function labelHtml(d, wmm, hmm) {
+	function qrSvg(txt) {
+		var m = window.MMQR ? window.MMQR.matrix(txt) : null;
+		if (!m) { return { svg: '', modules: 0 }; }
+		var n = m.length, q = 2, r, c, rects = '';
+		for (r = 0; r < n; r++) { for (c = 0; c < n; c++) { if (m[r][c]) { rects += '<rect x="' + (c + q) + '" y="' + (r + q) + '" width="1.02" height="1.02"/>'; } } }
+		var t = n + 2 * q;
+		return { svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + t + ' ' + t + '" shape-rendering="crispEdges" fill="#000">' + rects + '</svg>', modules: t };
+	}
+	function labelHtml(d, wmm, hmm, mode) {
+		if (mode === 'qr') {
+			var side = Math.min(hmm - 3, wmm * 0.5), qr = qrSvg(d.code);
+			return '<div class="mm-lbl mm-lbl-row" style="width:' + wmm + 'mm;height:' + hmm + 'mm">' +
+				'<div class="mm-lbl-txt"><div class="mm-lbl-name">' + esc(d.name) + '</div>' +
+				(d.variant ? '<div class="mm-lbl-var">' + esc(d.variant) + '</div>' : '') +
+				'<div class="mm-lbl-sku">' + esc(d.sku) + '</div></div>' +
+				'<div class="mm-lbl-qr" style="width:' + side + 'mm;height:' + side + 'mm">' + qr.svg + '</div></div>';
+		}
 		var b = barcodeSvg(d.code);
 		var bh = Math.max(6, Math.round(hmm * 0.38));
 		return '<div class="mm-lbl" style="width:' + wmm + 'mm;height:' + hmm + 'mm">' +
@@ -107,43 +123,46 @@
 	function open(d) {
 		var ov = document.createElement('div');
 		ov.className = 'mm-lbl-overlay';
-		var w = parseFloat(store('mm_lbl_w')) || 50, h = parseFloat(store('mm_lbl_h')) || 30, c = 1;
+		var w = parseFloat(store('mm_lbl_w')) || 50, h = parseFloat(store('mm_lbl_h')) || 30, c = 1, mode = store('mm_lbl_m') === 'bar' ? 'bar' : 'qr';
 		ov.innerHTML = '<div class="mm-lbl-box" role="dialog" aria-label="Печат на етикет">' +
 			'<h3>Етикет: ' + esc(d.name + (d.variant ? ' · ' + d.variant : '')) + '</h3>' +
 			'<div class="mm-lbl-form"><label>Ширина (мм)<input class="mfd-field" id="mm-lw" type="number" min="20" max="110" step="1" value="' + w + '"></label>' +
 			'<label>Височина (мм)<input class="mfd-field" id="mm-lh" type="number" min="15" max="200" step="1" value="' + h + '"></label>' +
-			'<label>Брой етикети<input class="mfd-field" id="mm-lc" type="number" min="1" max="200" step="1" value="1"></label></div>' +
+			'<label>Брой етикети<input class="mfd-field" id="mm-lc" type="number" min="1" max="200" step="1" value="1"></label>' +
+			'<label>Код<select class="mfd-field" id="mm-lm"><option value="qr">QR код</option><option value="bar">Баркод</option></select></label></div>' +
 			'<div class="mm-lbl-prev" id="mm-lp"></div><p class="mm-hint" id="mm-lw-hint"></p>' +
 			'<div class="mm-lbl-act"><button class="mfd-btn" id="mm-lprint" type="button">Печат</button> <button class="mfd-btn mm-alt" id="mm-lclose" type="button">Затвори</button></div>' +
-			'<p class="mm-hint">В прозореца за печат избери принтера и размера на хартията, равен на етикета. Баркодът е кодът на варианта (за бъдещ скенер).</p></div>';
+			'<p class="mm-hint">В прозореца за печат избери принтера и размера на хартията, равен на етикета. Кодът е номерът на варианта (MM + 6 цифри) и се чете от екрана „Приемане със сканиране“.</p></div>';
 		document.body.appendChild(ov);
-		var iw = ov.querySelector('#mm-lw'), ih = ov.querySelector('#mm-lh'), ic = ov.querySelector('#mm-lc'), pv = ov.querySelector('#mm-lp'), hint = ov.querySelector('#mm-lw-hint');
+		var iw = ov.querySelector('#mm-lw'), ih = ov.querySelector('#mm-lh'), ic = ov.querySelector('#mm-lc'), im = ov.querySelector('#mm-lm'), pv = ov.querySelector('#mm-lp'), hint = ov.querySelector('#mm-lw-hint');
 		function size() {
 			w = Math.min(110, Math.max(20, parseFloat(iw.value) || 50));
 			h = Math.min(200, Math.max(15, parseFloat(ih.value) || 30));
 			c = Math.min(200, Math.max(1, parseInt(ic.value, 10) || 1));
+			mode = im.value === 'bar' ? 'bar' : 'qr';
 		}
 		function draw() {
 			size();
-			pv.innerHTML = labelHtml(d, w, h);
-			var m = barcodeSvg(d.code).modules, mm = m ? (w - 3) / m : 0;
-			hint.textContent = mm && mm < 0.25 ? 'Баркодът е прекалено гъст за 203 dpi (тясната линия ' + mm.toFixed(2) + ' мм). Увеличи ширината.' : '';
+			pv.innerHTML = labelHtml(d, w, h, mode);
+			var m = mode === 'bar' ? barcodeSvg(d.code).modules : qrSvg(d.code).modules, mm = m ? (mode === 'bar' ? (w - 3) : Math.min(h - 3, w * 0.5)) / m : 0;
+			hint.textContent = mm && mm < 0.25 ? 'Кодът е прекалено гъст за 203 dpi (най-малкият елемент ' + mm.toFixed(2) + ' мм). Увеличи етикета.' : '';
 		}
 		function close() { ov.remove(); document.removeEventListener('keydown', key); }
 		function key(e) { if (e.key === 'Escape') { close(); } }
-		[iw, ih, ic].forEach(function (el) { el.addEventListener('input', draw); });
+		im.value = mode;
+		[iw, ih, ic, im].forEach(function (el) { el.addEventListener('input', draw); });
 		ov.querySelector('#mm-lclose').addEventListener('click', close);
 		ov.addEventListener('click', function (e) { if (e.target === ov) { close(); } });
 		document.addEventListener('keydown', key);
 		ov.querySelector('#mm-lprint').addEventListener('click', function () {
-			size(); store('mm_lbl_w', String(w)); store('mm_lbl_h', String(h));
+			size(); store('mm_lbl_w', String(w)); store('mm_lbl_h', String(h)); store('mm_lbl_m', mode);
 			var st = document.getElementById('mm-lbl-style');
 			if (!st) { st = document.createElement('style'); st.id = 'mm-lbl-style'; document.head.appendChild(st); }
 			st.textContent = '@page{size:' + w + 'mm ' + h + 'mm;margin:0}';
 			var box = document.getElementById('mm-lbl-print');
 			if (!box) { box = document.createElement('div'); box.id = 'mm-lbl-print'; document.body.appendChild(box); }
 			var html = '', i;
-			for (i = 0; i < c; i++) { html += labelHtml(d, w, h); }
+			for (i = 0; i < c; i++) { html += labelHtml(d, w, h, mode); }
 			box.innerHTML = html;
 			window.print();
 		});

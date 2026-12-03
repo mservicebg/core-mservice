@@ -28,6 +28,13 @@ tr.mm-low td{background:var(--err-bg)}
 @media (prefers-color-scheme:dark){.mm-danger{background:#ff8a80;color:#1a0b0a}}
 
 /* Етикети */
+.mm-lbl.mm-lbl-row{flex-direction:row;gap:1.5mm;align-items:center}.mm-lbl-txt{flex:1;min-width:0;display:flex;flex-direction:column;height:100%;justify-content:center}
+.mm-lbl-qr{flex:none}.mm-lbl-qr svg{width:100%;height:100%;display:block}
+.mm-scanbar{display:flex;gap:8px;margin:12px 0;flex-wrap:wrap}.mm-scanbar input{flex:1;min-width:220px;font-size:1.1rem}
+.mm-scan-msg{min-height:1.4em;margin-bottom:8px;font-size:.95rem}.mm-scan-msg.err{color:var(--err,#b3261e)}
+.mm-cam-overlay{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
+.mm-cam-overlay video{max-width:100%;max-height:70vh;border-radius:10px;background:#000}.mm-cam-overlay .mm-cam-msg{color:#fff;text-align:center}
+.mm-rcv-qty{width:90px}.mm-rcv-cost{width:100px}
 .mm-lbl-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}
 .mm-lbl-box{background:var(--surf,#fff);color:var(--ink,#111);border:1px solid var(--line,#ccc);border-radius:12px;padding:20px;max-width:560px;width:100%;max-height:92vh;overflow:auto}
 .mm-lbl-form{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.mm-lbl-form label{display:flex;flex-direction:column;gap:4px;font-size:.85rem}.mm-lbl-form input{width:110px}

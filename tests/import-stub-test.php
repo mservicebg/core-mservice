@@ -13,7 +13,7 @@ function wp_nonce_field($a){echo '<input type="hidden" name="_wpnonce" value="n"
 function selected($a,$b,$e=true){return (string)$a===(string)$b?' selected':'';} function checked($a,$b,$e=true){return (string)$a===(string)$b?' checked':'';}
 function current_user_can($c){return true;} function is_user_logged_in(){return true;} function get_current_user_id(){return 1;}
 function mysql2date($f,$d){return $d;} function wp_date($f){return '2026-12-03';} function current_time($t){return '2026-12-03 12:00:00';}
-function mm_is_uploaded_file($p){return true;}
+function mm_is_uploaded_file($p){return true;} function wp_json_encode($d,$f=0){return json_encode($d,$f);}
 function wp_safe_redirect($u){global $redir;$redir=$u;throw new RuntimeException('REDIRECT');} 
 function wp_generate_password(){return 'tok'.mt_rand(100000,999999);} 
 $T=[];function set_transient($k,$v,$t=0){global $T;$T[$k]=$v;} function get_transient($k){global $T;return $T[$k]??false;} function delete_transient($k){global $T;unset($T[$k]);}
@@ -47,6 +47,7 @@ class MemDB{public $prefix='wp_';public $insert_id=0;public $t=[];public $q=[];
  function get_col($q){return [];}
  function get_results($q){$this->q[]=$q;
   if(preg_match('/FROM wp_mm_categories/',$q))return array_values($this->t['categories']);
+  if(strpos($q,'JOIN wp_mm_materials m')!==false&&strpos($q,'FROM wp_mm_variants v')!==false){$o=[];foreach($this->t['variants'] as $v){$mt=$this->t['materials'][$v->material_id];$r=clone $v;$r->mname=$mt->name;$r->kind=$mt->kind;$r->base_unit=$mt->base_unit;$r->mphoto=$mt->photo_id;$r->price_gross=$mt->price_gross;$r->purchase_size=$mt->purchase_size;$r->cname='';$r->sname='';$o[]=$r;}return $o;}
   if(preg_match('/FROM wp_mm_variants WHERE material_id=(\d+)/',$q,$m))return $this->rows('variants',function($r)use($m){return $r->material_id==$m[1];});
   return [];}
  function insert($tb,$d,$f=null){$n=preg_replace('/^wp_(mm_)?/','',$tb);$this->insert_id=count($this->t[$n])+1;$o=(object)$d;$o->id=$this->insert_id;
@@ -121,6 +122,16 @@ t('known model no new material',count($wpdb->t['materials'])===$nmat);
 $gv=null;foreach($wpdb->t['variants'] as $v)if($v->supplier_code==='999001')$gv=$v; t('new color attached',$gv&&$gv->material_id==1&&$gv->label==='ЗЕЛЕН');
 $v2=null;foreach($wpdb->t['variants'] as $v)if($v->supplier_code==='114033')$v2=$v; t('stock +5 and avg cost updated',$v2&&near((float)$v2->stock_qty,15)&&(float)$v2->avg_cost>0.5&&(float)$v2->avg_cost<1.0);
 t('material price updated',near((float)$wpdb->t['materials'][1]->price_gross,1.0));
+// приемане със сканиране
+$cat=mm_receive_catalog(); t('catalog keys',isset($cat['MM000001'])&&isset($cat['MP-BLOP-013-БЯЛ'])&&isset($cat['114033'])); t('catalog cost',$cat['114033']['cost']!=='');
+ob_start(); mm_screen_receive(); $h=ob_get_clean(); t('receive screen',strpos($h,'mm-rcv-data')!==false&&strpos($h,'mm-scan-in')!==false); file_put_contents('/tmp/t/receive.html',$h);
+preg_match('/name="token" value="(\w+)"/',$h,$m);$rt=$m[1]; $stk=0;foreach($wpdb->t['variants'] as $v)$stk+=$v->stock_qty; $ent=count($wpdb->t['mf_entries']);
+$_POST=['token'=>$rt,'doc_ref'=>'Ф-1','expense'=>'1','qty'=>[1=>'3',2=>'2'],'cost'=>[1=>'1,50',2=>'0.5']]; call('mm_handle_receive');
+$stk2=0;foreach($wpdb->t['variants'] as $v)$stk2+=$v->stock_qty; t('receive stock +5',near($stk2,$stk+5)); t('receive expense 5.5',count($wpdb->t['mf_entries'])===$ent+1&&near((float)end($wpdb->t['mf_entries'])->amount,5.5));
+$u=call('mm_handle_receive'); t('receive double submit blocked',strpos($u,'e_rcv_gone')!==false&&near(array_sum(array_map(function($v){return $v->stock_qty;},$wpdb->t['variants'])),$stk2));
+$h2=''; ob_start(); mm_screen_receive(); ob_end_clean(); preg_match('/mm_rcv_(\w+)/',implode(',',array_keys($GLOBALS['T'])),$mm);
+$tk=array_keys(array_filter(array_keys($GLOBALS['T']),function($k){return strpos($k,'mm_rcv_')===0&&strpos($k,'res')===false;}));$last=end($tk);$tokn=substr(array_keys($GLOBALS['T'])[$last],7);
+$_POST=['token'=>$tokn,'qty'=>[1=>'0'],'cost'=>[1=>'1']]; $u=call('mm_handle_receive'); t('receive bad qty',strpos($u,'e_rcv_bad')!==false);
 // ръчен запис
-$_POST=['type'=>'income','amount'=>'10,50','date'=>'2026-12-01','category'=>'Тест']; call('mf_handle_add'); call(function(){$_POST['amount']='5';mf_handle_add();}); t('manual two',count($wpdb->t['mf_entries'])===6);
+$_POST=['type'=>'income','amount'=>'10,50','date'=>'2026-12-01','category'=>'Тест']; call('mf_handle_add'); call(function(){$_POST['amount']='5';mf_handle_add();}); t('manual two',count($wpdb->t['mf_entries'])===7);
 echo "ok=$ok bad=$bad\n";
