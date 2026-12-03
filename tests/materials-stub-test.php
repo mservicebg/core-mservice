@@ -94,7 +94,7 @@ $wpdb->rows=[]; $o=render('mm_screen_history'); t('history empty', strpos($o,'О
 $wpdb->rows=[$row]; $o=render('mm_screen_print'); t('print form', strpos($o,'name="price"')!==false && strpos($o,'name="sizes[]"')!==false && substr_count($o,'name="sizes[]"')===6 && strpos($o,'29×39')!==false); $wpdb->rows=[];
 $o=render('mm_screen_suppliers'); t('suppliers screen', strpos($o,'Нов доставчик')!==false);
 $o=render('mm_screen_categories'); t('categories screen', strpos($o,'Нова категория')!==false);
-$o=render('mm_screen_categories'); t('cat delete form', strpos($o,'mm_delete_category')!==false);
+ob_start(); mm_delete_form('mm_delete_category',3); $o=ob_get_clean(); t('cat delete form', strpos($o,'mm_delete_category')!==false && strpos($o,'confirm')!==false);
 $m=(object)['id'=>3,'kind'=>'service','name'=>'DTF печат','sku_base'=>'ПЕЧ-0001','photo_id'=>0,'category_id'=>1,'supplier_id'=>1,'base_unit'=>'см²','purchase_unit'=>'м²','purchase_size'=>'10000','vat_rate'=>'20','price_with_vat'=>1,'price_net'=>'15.8333','price_vat'=>'3.1667','price_gross'=>'19','supplier_sku'=>'','note'=>'','active'=>1];
 $var=(object)['id'=>8,'material_id'=>3,'label'=>'A4','sku'=>'ПЕЧ-0001-A4','width_cm'=>'21.00','height_cm'=>'29.70','cost_override'=>null,'min_qty'=>0,'stock_qty'=>0,'avg_cost'=>0,'active'=>1,'name'=>'Х','parent_id'=>0,'code'=>'Х'];
 $wpdb->row=$m; $wpdb->rows=[$var]; $_GET=['mm_id'=>3]; $o=render('mm_screen_edit');
