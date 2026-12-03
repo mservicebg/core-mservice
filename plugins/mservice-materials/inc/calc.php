@@ -260,3 +260,35 @@ function mm_parse_variant_lines( $text, $with_sizes = false ) {
 	}
 	return array_slice( $out, 0, 50 );
 }
+
+/**
+ * Разпределя сума (напр. доставка) по редове пропорционално на стойността им, точно до цент.
+ * Остатъкът от закръгляването отива към най-големия ред. Сборът винаги е равен на $amount.
+ *
+ * @param float[] $totals стойности на редовете
+ * @return float[] дялове (същите ключове)
+ */
+function mm_alloc_by_value( array $totals, $amount ) {
+	$cents = (int) round( (float) $amount * 100 );
+	$sum   = array_sum( $totals );
+	$out   = array();
+	if ( $cents <= 0 || $sum <= 0 ) {
+		foreach ( $totals as $k => $v ) {
+			$out[ $k ] = 0.0;
+		}
+		return $out;
+	}
+	$given = 0;
+	$parts = array();
+	foreach ( $totals as $k => $v ) {
+		$parts[ $k ] = (int) floor( $cents * ( (float) $v / $sum ) );
+		$given      += $parts[ $k ];
+	}
+	arsort( $totals );
+	$big            = key( $totals );
+	$parts[ $big ] += $cents - $given;
+	foreach ( $parts as $k => $c ) {
+		$out[ $k ] = $c / 100;
+	}
+	return $out;
+}

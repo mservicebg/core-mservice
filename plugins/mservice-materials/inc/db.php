@@ -74,6 +74,7 @@ function mm_install() {
   material_id bigint(20) unsigned NOT NULL,
   label varchar(120) NOT NULL DEFAULT '',
   sku varchar(60) NOT NULL,
+  supplier_code varchar(60) NOT NULL DEFAULT '',
   photo_id bigint(20) unsigned NOT NULL DEFAULT 0,
   width_cm decimal(10,2) NOT NULL DEFAULT 0,
   height_cm decimal(10,2) NOT NULL DEFAULT 0,
@@ -84,7 +85,8 @@ function mm_install() {
   active tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY  (id),
   UNIQUE KEY sku (sku),
-  KEY material_id (material_id)
+  KEY material_id (material_id),
+  KEY supplier_code (supplier_code)
 ) $cc;" );
 
 	dbDelta( "CREATE TABLE $mv (
