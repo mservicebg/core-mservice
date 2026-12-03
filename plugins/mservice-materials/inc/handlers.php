@@ -6,7 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-foreach ( array( 'save_material', 'delete_material', 'delete_samples', 'save_print', 'add_variants', 'save_variants', 'move', 'count', 'save_supplier', 'save_category', 'seed' ) as $mm_a ) {
+foreach ( array( 'save_material', 'delete_material', 'delete_samples', 'save_print', 'add_variants', 'save_variants', 'move', 'count', 'save_supplier', 'save_category', 'delete_category', 'delete_supplier', 'seed' ) as $mm_a ) {
 	add_action( 'admin_post_mm_' . $mm_a, 'mm_handle_' . $mm_a );
 }
 unset( $mm_a );
@@ -35,6 +35,8 @@ function mm_messages() {
 		'e_db'     => 'Записът не успя. Опитайте отново.',
 		'e_none'   => 'Няма какво да се запише.',
 		'deleted'  => 'Изтрито.',
+		'e_cat_used' => 'Категорията има материали или подкатегории. Първо ги изтрий или премести в друга категория.',
+		'e_sup_used' => 'Доставчикът има материали. Първо ги изтрий или премести към друг доставчик.',
 		'e_history' => 'Материалът има движения. Направи го неактивен (архив) или изтрий и историята с отметката.',
 		'e_confirm' => 'Потвърди изтриването с отметката.',
 		'e_kind'   => 'Невалиден вид материал.',
@@ -491,4 +493,35 @@ function mm_handle_delete_samples() {
 		}
 	}
 	mm_back( 'list', $ids ? 'deleted' : 'e_none' );
+}
+
+
+function mm_handle_delete_category() {
+	global $wpdb;
+	mm_guard( 'mm_delete_category', 'manage_options', 'categories' );
+	$id = (int) mm_post( 'id', 0 );
+	if ( '1' !== (string) mm_post( 'confirm' ) ) {
+		mm_back( 'categories', 'e_confirm' );
+	}
+	$mats = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . mm_table( 'materials' ) . ' WHERE category_id=%d', $id ) );
+	$kids = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . mm_table( 'categories' ) . ' WHERE parent_id=%d', $id ) );
+	if ( $mats || $kids ) {
+		mm_back( 'categories', 'e_cat_used' );
+	}
+	$ok = $wpdb->delete( mm_table( 'categories' ), array( 'id' => $id ), array( '%d' ) );
+	mm_back( 'categories', false === $ok ? 'e_db' : 'deleted' );
+}
+
+function mm_handle_delete_supplier() {
+	global $wpdb;
+	mm_guard( 'mm_delete_supplier', 'manage_options', 'suppliers' );
+	$id = (int) mm_post( 'id', 0 );
+	if ( '1' !== (string) mm_post( 'confirm' ) ) {
+		mm_back( 'suppliers', 'e_confirm' );
+	}
+	if ( (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . mm_table( 'materials' ) . ' WHERE supplier_id=%d', $id ) ) ) {
+		mm_back( 'suppliers', 'e_sup_used' );
+	}
+	$ok = $wpdb->delete( mm_table( 'suppliers' ), array( 'id' => $id ), array( '%d' ) );
+	mm_back( 'suppliers', false === $ok ? 'e_db' : 'deleted' );
 }

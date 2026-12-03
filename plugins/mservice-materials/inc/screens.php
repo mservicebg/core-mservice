@@ -334,6 +334,7 @@ function mm_screen_suppliers() {
 	foreach ( mm_get_suppliers( false ) as $s ) {
 		echo '<details class="mfd-details"><summary>' . esc_html( $s->name ) . ( (int) $s->active ? '' : ' (неактивен)' ) . '</summary>';
 		mm_supplier_form( $s );
+		mm_delete_form( 'mm_delete_supplier', (int) $s->id );
 		echo '</details>';
 	}
 }
@@ -367,8 +368,15 @@ function mm_screen_categories() {
 	foreach ( $all as $c ) {
 		echo '<details class="mfd-details"><summary>' . esc_html( ( (int) $c->parent_id && isset( $tops[ $c->parent_id ] ) ? $tops[ $c->parent_id ] . ' → ' : '' ) . $c->name ) . ' <span class="mfd-badge">' . esc_html( $c->code ) . '</span>' . ( (int) $c->active ? '' : ' (неактивна)' ) . '</summary>';
 		mm_category_form( $c, $tops );
+		mm_delete_form( 'mm_delete_category', (int) $c->id );
 		echo '</details>';
 	}
+}
+
+function mm_delete_form( $action, $id ) {
+	mm_form_open( $action );
+	echo '<input type="hidden" name="id" value="' . (int) $id . '"><label class="mm-check"><input type="checkbox" name="confirm" value="1"> Потвърждавам изтриването</label> <button class="mfd-btn mm-danger" type="submit">Изтрий</button></form>';
+	echo '<p class="mm-hint">Може само ако няма материали към нея.</p>';
 }
 
 function mm_category_form( $c, array $tops ) {
