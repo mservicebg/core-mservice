@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Materials
  * Description: Материали и склад за Mservice Frontdesk: категории, доставчици, варианти, SKU, движения, инвентаризация.
- * Version: 0.3.0
+ * Version: 0.4.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MM_VERSION', '0.3.0' );
+define( 'MM_VERSION', '0.4.0' );
 define( 'MM_DB_VERSION', '4' );
 define( 'MM_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MM_URI', plugin_dir_url( __FILE__ ) );
@@ -87,10 +87,9 @@ function mm_enqueue() {
 		return;
 	}
 	wp_enqueue_style( 'mm-app', MM_URI . 'assets/mm.css', array(), MM_VERSION );
-	wp_enqueue_script( 'mm-qr', MM_URI . 'assets/qr.js', array(), MM_VERSION, true );
 	if ( file_exists( MM_DIR . 'assets/jsQR.min.js' ) ) {
 		wp_enqueue_script( 'mm-jsqr', MM_URI . 'assets/jsQR.min.js', array(), MM_VERSION, true );
 	}
-	wp_enqueue_script( 'mm-app', MM_URI . 'assets/mm.js', array( 'mm-qr' ), MM_VERSION, true );
+	wp_enqueue_script( 'mm-app', MM_URI . 'assets/mm.js', array(), MM_VERSION, true );
 	wp_enqueue_script( 'mm-scan', MM_URI . 'assets/mm-scan.js', array( 'mm-app' ), MM_VERSION, true );
 }

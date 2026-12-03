@@ -1,0 +1,197 @@
+<?php
+/**
+ * Формите на склада (admin-post.php): nonce + права + кодове на съобщения.
+ */
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+foreach ( array( 'save_location', 'delete_location', 'save_item', 'move_item', 'delete_item' ) as $wh_a ) {
+	add_action( 'admin_post_wh_' . $wh_a, 'wh_handle_' . $wh_a );
+}
+unset( $wh_a );
+
+function wh_messages() {
+	return array(
+		'saved'    => 'Записано.',
+		'deleted'  => 'Изтрито.',
+		'moved'    => 'Преместено.',
+		'e_perm'   => 'Нямате право за това действие.',
+		'e_name'   => 'Попълнете име.',
+		'e_parent' => 'Невалидна родителска локация.',
+		'e_photo'  => 'Снимката не е приета (jpg, png или webp, до 10 МБ).',
+		'e_used'   => 'Локацията има под-локации или съдържание. Първо ги преместете или изтрийте.',
+		'e_confirm' => 'Потвърдете изтриването с отметката.',
+		'e_sku'    => 'Няма материал с такъв SKU.',
+		'e_loc'    => 'Локацията не е намерена.',
+		'e_db'     => 'Записът не успя. Опитайте отново.',
+	);
+}
+
+function wh_back( $screen, $code, array $args = array() ) {
+	$key = 0 === strpos( $code, 'e_' ) ? 'wh_err' : 'wh_ok';
+	wp_safe_redirect( wh_url( $screen, array_merge( $args, array( $key => $code ) ) ) );
+	exit;
+}
+
+function wh_guard( $action, $screen = 'browse' ) {
+	if ( ! is_user_logged_in() || ! current_user_can( 'manage_options' ) ) {
+		wh_back( $screen, 'e_perm' );
+	}
+	check_admin_referer( $action );
+}
+
+function wh_post( $key, $default = '' ) {
+	return isset( $_POST[ $key ] ) && is_scalar( $_POST[ $key ] ) ? wp_unslash( $_POST[ $key ] ) : $default;
+}
+
+function wh_post_text( $key ) {
+	return trim( sanitize_text_field( (string) wh_post( $key ) ) );
+}
+
+function wh_decimal( $v ) {
+	$v = str_replace( array( ' ', ',' ), array( '', '.' ), trim( (string) $v ) );
+	return '' !== $v && is_numeric( $v ) ? (float) $v : null;
+}
+
+function wh_handle_save_location() {
+	global $wpdb;
+	wh_guard( 'wh_save_location' );
+	$id     = (int) wh_post( 'id', 0 );
+	$parent = (int) wh_post( 'parent_id', 0 );
+	$name   = wh_post_text( 'name' );
+	$kind   = wh_post_text( 'kind' );
+	$back   = $parent ? array( 'wh' => $parent ) : array();
+	if ( '' === $name ) {
+		wh_back( $id ? 'edit' : 'browse', 'e_name', $id ? array( 'wh' => $id ) : $back );
+	}
+	$kinds = wh_kinds();
+	if ( ! isset( $kinds[ $kind ] ) ) {
+		$kind = 'other';
+	}
+	$all = wh_locations_all( true );
+	if ( $parent && ! isset( $all[ $parent ] ) ) {
+		wh_back( 'browse', 'e_parent' );
+	}
+	if ( $id && ( ! isset( $all[ $id ] ) || $parent === $id || in_array( $parent, wh_descendants( $id, $all ), true ) ) ) {
+		wh_back( 'edit', 'e_parent', array( 'wh' => $id ) );
+	}
+	$photo = wh_upload_photo( 'photo' );
+	if ( null === $photo ) {
+		wh_back( $id ? 'edit' : 'browse', 'e_photo', $id ? array( 'wh' => $id ) : $back );
+	}
+	$data = array(
+		'parent_id' => $parent,
+		'kind'      => $kind,
+		'name'      => mb_substr( $name, 0, 190 ),
+		'note'      => sanitize_textarea_field( (string) wh_post( 'note' ) ),
+		'active'    => '0' === (string) wh_post( 'active', '1' ) ? 0 : 1,
+	);
+	if ( $photo ) {
+		$data['photo_id'] = $photo;
+	}
+	$t = wh_table( 'locations' );
+	if ( $id ) {
+		$ok = $wpdb->update( $t, $data, array( 'id' => $id ) );
+		wh_back( false === $ok ? 'edit' : 'browse', false === $ok ? 'e_db' : 'saved', false === $ok ? array( 'wh' => $id ) : array( 'wh' => $id ) );
+	}
+	$data['created_at'] = current_time( 'mysql' );
+	$ok                 = $wpdb->insert( $t, $data );
+	if ( false === $ok ) {
+		wh_back( 'browse', 'e_db', $back );
+	}
+	wh_back( 'browse', 'saved', array( 'wh' => (int) $wpdb->insert_id ) );
+}
+
+function wh_handle_delete_location() {
+	global $wpdb;
+	wh_guard( 'wh_delete_location' );
+	$id = (int) wh_post( 'id', 0 );
+	if ( '1' !== (string) wh_post( 'confirm' ) ) {
+		wh_back( 'edit', 'e_confirm', array( 'wh' => $id ) );
+	}
+	$all = wh_locations_all( true );
+	if ( ! isset( $all[ $id ] ) ) {
+		wh_back( 'browse', 'e_loc' );
+	}
+	$kids  = count( wh_descendants( $id, $all ) );
+	$items = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . wh_table( 'items' ) . ' WHERE location_id=%d', $id ) );
+	if ( $kids || $items ) {
+		wh_back( 'edit', 'e_used', array( 'wh' => $id ) );
+	}
+	$parent = (int) $all[ $id ]->parent_id;
+	$ok     = $wpdb->delete( wh_table( 'locations' ), array( 'id' => $id ), array( '%d' ) );
+	wh_back( 'browse', false === $ok ? 'e_db' : 'deleted', $parent ? array( 'wh' => $parent ) : array() );
+}
+
+function wh_handle_save_item() {
+	global $wpdb;
+	wh_guard( 'wh_save_item' );
+	$loc = (int) wh_post( 'location_id', 0 );
+	$all = wh_locations_all( true );
+	if ( ! isset( $all[ $loc ] ) ) {
+		wh_back( 'browse', 'e_loc' );
+	}
+	$back = array( 'wh' => $loc );
+	$sku  = wh_post_text( 'sku' );
+	$name = wh_post_text( 'name' );
+	$var  = null;
+	if ( '' !== $sku ) {
+		$var = wh_variant_by_sku( $sku );
+		if ( ! $var ) {
+			wh_back( 'browse', 'e_sku', $back );
+		}
+	}
+	if ( ! $var && '' === $name ) {
+		wh_back( 'browse', 'e_name', $back );
+	}
+	$qty = wh_decimal( wh_post( 'qty' ) );
+	if ( null !== $qty && $qty < 0 ) {
+		$qty = null;
+	}
+	$photo = wh_upload_photo( 'photo' );
+	if ( null === $photo ) {
+		wh_back( 'browse', 'e_photo', $back );
+	}
+	$unit = wh_post_text( 'unit' );
+	if ( '' === $unit && $var ) {
+		$unit = (string) $var->base_unit;
+	}
+	$ok = $wpdb->insert(
+		wh_table( 'items' ),
+		array(
+			'location_id' => $loc,
+			'variant_id'  => $var ? (int) $var->id : 0,
+			'name'        => $var ? '' : mb_substr( $name, 0, 190 ),
+			'qty'         => null === $qty ? null : number_format( $qty, 4, '.', '' ),
+			'unit'        => mb_substr( $unit, 0, 20 ),
+			'note'        => sanitize_textarea_field( (string) wh_post( 'note' ) ),
+			'photo_id'    => (int) $photo,
+			'created_at'  => current_time( 'mysql' ),
+		)
+	);
+	wh_back( 'browse', false === $ok ? 'e_db' : 'saved', $back );
+}
+
+function wh_handle_move_item() {
+	global $wpdb;
+	wh_guard( 'wh_move_item' );
+	$id  = (int) wh_post( 'id', 0 );
+	$to  = (int) wh_post( 'location_id', 0 );
+	$all = wh_locations_all( true );
+	if ( ! isset( $all[ $to ] ) ) {
+		wh_back( 'browse', 'e_loc' );
+	}
+	$from = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT location_id FROM ' . wh_table( 'items' ) . ' WHERE id=%d', $id ) );
+	$ok   = $wpdb->update( wh_table( 'items' ), array( 'location_id' => $to ), array( 'id' => $id ), array( '%d' ), array( '%d' ) );
+	wh_back( 'browse', false === $ok ? 'e_db' : 'moved', array( 'wh' => $from ? $from : $to ) );
+}
+
+function wh_handle_delete_item() {
+	global $wpdb;
+	wh_guard( 'wh_delete_item' );
+	$id   = (int) wh_post( 'id', 0 );
+	$from = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT location_id FROM ' . wh_table( 'items' ) . ' WHERE id=%d', $id ) );
+	$ok   = $wpdb->delete( wh_table( 'items' ), array( 'id' => $id ), array( '%d' ) );
+	wh_back( 'browse', false === $ok ? 'e_db' : 'deleted', $from ? array( 'wh' => $from ) : array() );
+}

@@ -30,7 +30,7 @@ function mm_install() {
   note text NULL,
   active tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY  (id)
-) $cc;" );
+) ENGINE=InnoDB $cc;" );
 
 	dbDelta( "CREATE TABLE $c (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -41,7 +41,7 @@ function mm_install() {
   active tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY  (id),
   UNIQUE KEY code (code)
-) $cc;" );
+) ENGINE=InnoDB $cc;" );
 
 	dbDelta( "CREATE TABLE $m (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -67,7 +67,7 @@ function mm_install() {
   UNIQUE KEY sku_base (sku_base),
   KEY category_id (category_id),
   KEY supplier_id (supplier_id)
-) $cc;" );
+) ENGINE=InnoDB $cc;" );
 
 	dbDelta( "CREATE TABLE $v (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -87,7 +87,7 @@ function mm_install() {
   UNIQUE KEY sku (sku),
   KEY material_id (material_id),
   KEY supplier_code (supplier_code)
-) $cc;" );
+) ENGINE=InnoDB $cc;" );
 
 	dbDelta( "CREATE TABLE $mv (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -105,7 +105,7 @@ function mm_install() {
   PRIMARY KEY  (id),
   KEY variant_id (variant_id),
   KEY created_at (created_at)
-) $cc;" );
+) ENGINE=InnoDB $cc;" );
 
 	update_option( 'mm_db_version', MM_DB_VERSION, false );
 }

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Finance
  * Description: Прост регистър на разходи и приходи за Mservice Frontdesk. Другите модули записват в него през mf_record_entry(). Не е счетоводство и не издава фактури.
- * Version: 0.1.0
+ * Version: 0.1.1
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MF_VERSION', '0.1.0' );
+define( 'MF_VERSION', '0.1.1' );
 define( 'MF_DB_VERSION', '1' );
 
 register_activation_hook( __FILE__, 'mf_install' );
@@ -46,7 +46,7 @@ function mf_install() {
   PRIMARY KEY  (id),
   UNIQUE KEY src (source,source_ref),
   KEY entry_date (entry_date)
-) $cc;" );
+) ENGINE=InnoDB $cc;" );
 	update_option( 'mf_db_version', MF_DB_VERSION, false );
 }
 

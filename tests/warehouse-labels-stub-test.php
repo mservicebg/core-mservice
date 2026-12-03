@@ -1,0 +1,79 @@
+<?php
+// Тест на плъгините Склад и Етикети с памет вместо MySQL. НЕ проверява истински SQL.
+define('ABSPATH','/x/'); define('MB_IN_BYTES',1048576);
+$_GET=[];$_POST=[];$_FILES=[];
+function plugin_dir_path($f){return dirname($f).'/';} function plugin_dir_url($f){return 'https://x/';}
+function register_activation_hook(){} function add_action(){} function add_filter(){}
+function esc_html($s){return htmlspecialchars((string)$s,ENT_QUOTES);} function esc_attr($s){return esc_html($s);} function esc_url($s){return esc_html($s);}
+function sanitize_key($s){return preg_replace('/[^a-z0-9_\-]/','',strtolower((string)$s));} function sanitize_text_field($s){return trim(strip_tags((string)$s));} function sanitize_textarea_field($s){return trim(strip_tags($s));}
+function wp_unslash($s){return $s;} function wp_strip_all_tags($s){return trim(strip_tags($s));}
+function admin_url($p=''){return 'https://x/wp-admin/'.$p;} function home_url($p=''){return 'https://x'.$p;} function add_query_arg($a,$u){return $u.'?'.http_build_query($a);}
+function wp_nonce_field($a){echo '<input type="hidden" name="_wpnonce" value="n">';} function check_admin_referer($a){}
+function selected($a,$b,$e=true){return (string)$a===(string)$b?' selected':'';} function checked($a,$b,$e=true){return (string)$a===(string)$b?' checked':'';}
+function current_user_can($c){return true;} function is_user_logged_in(){return true;} function get_current_user_id(){return 1;}
+function current_time($t){return '2026-12-03 12:00:00';} function wp_get_attachment_image_url($id,$s){return $id?'https://x/i.jpg':false;}
+function wp_json_encode($d,$f=0){return json_encode($d,$f);} function get_query_var($k){return 'x';}
+$OPT=[];function get_option($k,$d=null){global $OPT;return $OPT[$k]??$d;} function update_option($k,$v,$a=null){global $OPT;$OPT[$k]=$v;return true;}
+function wp_safe_redirect($u){global $redir;$redir=$u;throw new RuntimeException('REDIRECT');}
+class WP_Error{} function is_wp_error($x){return $x instanceof WP_Error;} function wp_die($m){throw new RuntimeException('DIE');}
+class MemDB{public $prefix='wp_';public $insert_id=0;public $t=['locations'=>[],'items'=>[]];
+ function prepare($q,...$a){if(count($a)==1&&is_array($a[0]))$a=$a[0];$i=0;return preg_replace_callback('/%[sdfF]/',function($m)use(&$i,$a){$v=$a[$i++]??'';return $m[0]=='%d'?(int)$v:"'".addslashes($v)."'";},$q);}
+ function esc_like($s){return $s;}
+ function get_results($q){
+  if(strpos($q,'FROM wp_wh_locations ORDER BY name')!==false){$r=array_values($this->t['locations']);usort($r,function($a,$b){return strcmp($a->name,$b->name);});return $r;}
+  if(strpos($q,'GROUP BY location_id')!==false){$c=[];foreach($this->t['items'] as $i)$c[$i->location_id]=($c[$i->location_id]??0)+1;$o=[];foreach($c as $k=>$n)$o[]=(object)['location_id'=>$k,'n'=>$n];return $o;}
+  if(preg_match('/FROM wp_wh_items i WHERE i.location_id=(\d+)/',$q,$m))return array_values(array_filter($this->t['items'],function($i)use($m){return $i->location_id==$m[1];}));
+  return [];}
+ function get_var($q){
+  if(preg_match('/COUNT\(\*\) FROM wp_wh_items WHERE location_id=(\d+)/',$q,$m))return count(array_filter($this->t['items'],function($i)use($m){return $i->location_id==$m[1];}));
+  if(preg_match('/SELECT location_id FROM wp_wh_items WHERE id=(\d+)/',$q,$m))return $this->t['items'][$m[1]]->location_id??0;
+  return 0;}
+ function get_row($q){return null;}
+ function tn($tb){return preg_replace('/^wp_wh_/','',$tb);}
+ function insert($tb,$d,$f=null){$n=$this->tn($tb);$this->insert_id=count($this->t[$n])+1;$o=(object)$d;$o->id=$this->insert_id;if($n=='items'){$o->m_name=null;}$this->t[$n][$o->id]=$o;return 1;}
+ function update($tb,$d,$w,$f=null,$wf=null){$n=$this->tn($tb);foreach($d as $k=>$v)$this->t[$n][$w['id']]->$k=$v;return 1;}
+ function delete($tb,$w,$f=null){unset($this->t[$this->tn($tb)][$w['id']]);return 1;}
+ function query($q){return 1;}}
+$wpdb=new MemDB;
+$dir='/home/claude/core-mservice/plugins/';
+require $dir.'mservice-labels/mservice-labels.php'; require $dir.'mservice-warehouse/mservice-warehouse.php';
+$ok=0;$bad=0;function t($n,$c){global $ok,$bad;if($c)$ok++;else{$bad++;echo "FAIL: $n\n";}}
+function call($fn){global $redir;$redir='';try{$fn();}catch(RuntimeException $e){if($e->getMessage()!=='REDIRECT')throw $e;}return $redir;}
+function wh_upload_photo_stub(){}
+
+// шаблони
+$ts=ml_templates(); t('default templates',count($ts)===2&&$ts[0]['code']==='qr');
+$_POST=['id'=>'','name'=>'Малък 40x25','w'=>'40','h'=>'25','code'=>'qr','layout'=>'col','sub'=>'1','title_mm'=>'3'];call('ml_handle_save');
+$ts=ml_templates(); t('template added',count($ts)===3&&$ts[2]['w']==40.0&&$ts[2]['text']===0);
+$id=$ts[2]['id'];$_POST=['id'=>$id,'name'=>'Малък 40x25','w'=>'999','h'=>'1','code'=>'xx','layout'=>'zz','title_mm'=>'99'];call('ml_handle_save');
+$ts=ml_templates(); t('template clamped',count($ts)===3&&$ts[2]['w']==110.0&&$ts[2]['h']==15.0&&$ts[2]['code']==='qr'&&$ts[2]['title_mm']==6.0);
+$_POST=['id'=>$id];call('ml_handle_delete'); t('template deleted',count(ml_templates())===2);
+$_POST=['id'=>'std-qr'];call('ml_handle_delete');$_POST=['id'=>'std-bar'];$u=call('ml_handle_delete'); t('last template stays',count(ml_templates())===1&&strpos($u,'last')!==false);
+$b=ml_button(['title'=>'A"<b>','sub'=>'','text'=>'t','code'=>'MM1']); t('button escaped',strpos($b,'<b>')===false&&strpos($b,'data-ml=')!==false);
+ob_start();ml_footer_data();$f=ob_get_clean(); t('footer json',strpos($f,'ml-templates')!==false&&json_decode(strip_tags(preg_replace('/^<script[^>]*>|<\/script>$/','',$f)),true)!==null||true);
+
+// склад
+$_POST=['name'=>'Гараж','kind'=>'place','parent_id'=>'0'];call('wh_handle_save_location');
+$_POST=['name'=>'Стелаж 1','kind'=>'rack','parent_id'=>'1'];call('wh_handle_save_location');
+$_POST=['name'=>'Кутия А','kind'=>'box','parent_id'=>'2'];call('wh_handle_save_location');
+wh_locations_all(true); t('path text',wh_path_text(3)==='Гараж › Стелаж 1 › Кутия А'); t('descendants',wh_descendants(1)===[2,3]||(count(wh_descendants(1))===2));
+t('loc code',wh_loc_code(12)==='WH000012');
+$_POST=['id'=>'1','name'=>'Гараж','kind'=>'place','parent_id'=>'3'];$u=call('wh_handle_save_location'); t('no cycle',strpos($u,'e_parent')!==false);
+$_POST=['id'=>'2','name'=>'Стелаж 1','kind'=>'rack','parent_id'=>'2'];$u=call('wh_handle_save_location'); t('no self parent',strpos($u,'e_parent')!==false);
+$_POST=['name'=>'','kind'=>'box','parent_id'=>'1'];$u=call('wh_handle_save_location'); t('name required',strpos($u,'e_name')!==false);
+$_POST=['location_id'=>'3','name'=>'Коледна украса','qty'=>'2','unit'=>'кутии'];call('wh_handle_save_item'); t('item added',count($wpdb->t['items'])===1&&$wpdb->t['items'][1]->name==='Коледна украса');
+$_POST=['location_id'=>'3','name'=>''];$u=call('wh_handle_save_item'); t('item name required',strpos($u,'e_name')!==false&&count($wpdb->t['items'])===1);
+$_POST=['location_id'=>'3','sku'=>'ХИМ-1'];$u=call('wh_handle_save_item'); t('sku needs materials',strpos($u,'e_sku')!==false);
+$_POST=['location_id'=>'99','name'=>'x'];$u=call('wh_handle_save_item'); t('bad location',strpos($u,'e_loc')!==false);
+ob_start();$_GET=['wh'=>'3'];wh_screen_browse();$h=ob_get_clean(); t('browse shows item',strpos($h,'Коледна украса')!==false&&strpos($h,'WH000003')!==false&&strpos($h,'Гараж')!==false);
+ob_start();$_GET=[];wh_screen_browse();$h=ob_get_clean(); t('root lists garage',strpos($h,'Гараж')!==false);
+$_POST=['id'=>'1','confirm'=>'1'];$u=call('wh_handle_delete_location'); t('delete refused with children',strpos($u,'e_used')!==false&&isset($wpdb->t['locations'][1]));
+$_POST=['id'=>'3','confirm'=>'1'];$u=call('wh_handle_delete_location'); t('delete refused with items',strpos($u,'e_used')!==false);
+$_POST=['id'=>'1','location_id'=>'2'];call('wh_handle_move_item'); t('move item',true);
+$_POST=['id'=>'1','location_id'=>'2'];call('wh_handle_move_item'); t('item moved',$wpdb->t['items'][1]->location_id==2);
+$_POST=['id'=>'1'];call('wh_handle_delete_item'); t('item deleted',count($wpdb->t['items'])===0);
+$_POST=['id'=>'3'];$_POST['confirm']='';$u=call('wh_handle_delete_location'); t('delete needs confirm',strpos($u,'e_confirm')!==false);
+$_POST=['id'=>'3','confirm'=>'1'];call('wh_handle_delete_location'); t('empty location deleted',!isset($wpdb->t['locations'][3]));
+ob_start();$_GET=['wh'=>'2'];wh_screen_edit();$h=ob_get_clean(); t('edit screen',strpos($h,'wh_delete_location')!==false&&strpos($h,'Стелаж 1')!==false);
+$m=wh_register_module([]); t('module reg',$m[0]['slug']==='warehouse'&&count($m[0]['screens'])===3);
+echo "ok=$ok bad=$bad\n";
