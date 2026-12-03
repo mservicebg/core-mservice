@@ -122,7 +122,7 @@ function mm_handle_save_material() {
 	if ( ! $sup ) {
 		mm_back( 'edit', 'e_sup', $back );
 	}
-	if ( ! in_array( $unit, array( 'бр', 'см²', 'см' ), true ) ) {
+	if ( ! in_array( $unit, array( 'бр', 'см²', 'см', 'мин' ), true ) ) {
 		mm_back( 'edit', 'e_unit', $back );
 	}
 	if ( null === $size || $size <= 0 ) {
@@ -162,7 +162,10 @@ function mm_handle_save_material() {
 	if ( null === $photo ) {
 		mm_back( 'edit', 'e_photo', $back );
 	}
-	$labels = mm_labels_from_text( mm_post( 'variants' ) );
+	$labels = mm_parse_variant_lines( mm_post( 'variants' ), 'service' === $kind );
+	if ( 'service' === $kind && '1' === (string) mm_post( 'std_sizes' ) ) {
+		$labels = array_merge( $labels, mm_standard_sizes() );
+	}
 
 	if ( $id ) {
 		$existing = mm_get_material( $id );
@@ -197,7 +200,8 @@ function mm_handle_save_material() {
 function mm_handle_add_variants() {
 	mm_guard( 'mm_add_variants', 'manage_options', 'list' );
 	$id = (int) mm_post( 'id', 0 );
-	$r  = mm_add_variants( $id, mm_labels_from_text( mm_post( 'variants' ) ) );
+	$mat = mm_get_material( $id );
+	$r   = mm_add_variants( $id, mm_parse_variant_lines( mm_post( 'variants' ), $mat && 'service' === $mat->kind ) );
 	if ( is_wp_error( $r ) ) {
 		mm_back( 'edit', 'e_db', array( 'mm_id' => $id ) );
 	}
@@ -217,6 +221,14 @@ function mm_handle_save_variants() {
 		}
 		$min = mm_parse_decimal( isset( $vals['min'] ) ? $vals['min'] : '0' );
 		$upd = array( 'min_qty' => mm_dec( null === $min || $min < 0 ? 0 : $min ), 'active' => empty( $vals['active'] ) ? 0 : 1 );
+		if ( isset( $vals['w'] ) ) {
+			$w   = mm_parse_decimal( $vals['w'] );
+			$hh  = mm_parse_decimal( isset( $vals['h'] ) ? $vals['h'] : '' );
+			$ov  = mm_parse_decimal( isset( $vals['cost'] ) ? $vals['cost'] : '' );
+			$upd['width_cm']      = mm_dec( null !== $w && $w > 0 ? $w : 0, 2 );
+			$upd['height_cm']     = mm_dec( null !== $hh && $hh > 0 ? $hh : 0, 2 );
+			$upd['cost_override'] = ( null !== $ov && $ov >= 0 ) ? mm_dec( $ov, 6 ) : null;
+		}
 		$wpdb->update( mm_table( 'variants' ), $upd, array( 'id' => $vid, 'material_id' => $id ) );
 	}
 	mm_back( 'edit', 'saved', array( 'mm_id' => $id ) );
@@ -363,6 +375,9 @@ function mm_handle_seed() {
 		array( 'ПЕЧ', 'UV DTF печат (пример)', 'см²', 'м²', 10000, 50.00, array(), 0, 'service' ),
 	);
 	foreach ( $samples as $s ) {
+		if ( isset( $s[8] ) && 'service' === $s[8] && 'см²' === $s[2] ) {
+			$s[6] = mm_standard_sizes();
+		}
 		$p = mm_prices( $s[5], 1, 20 );
 		$id = mm_create_material( array(
 			'category_id' => $cats[ $s[0] ], 'supplier_id' => $sup, 'name' => $s[1], 'base_unit' => $s[2],

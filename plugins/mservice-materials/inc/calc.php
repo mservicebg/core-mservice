@@ -146,8 +146,12 @@ function mm_money( $v ) {
 
 /** Цена на единица: повече знаци за малки стойности (см²). */
 function mm_cost_fmt( $v ) {
-	$v = (float) $v;
-	return number_format( $v, abs( $v ) < 1 ? 4 : 2, ',', ' ' ) . ' €';
+	$s = number_format( (float) $v, 4, ',', ' ' );
+	// до 4 знака, но поне 2: 1,185 · 0,0019 · 0,40 · 20,00
+	while ( preg_match( '/,\d{2,}0$/', $s ) ) {
+		$s = substr( $s, 0, -1 );
+	}
+	return $s . ' €';
 }
 
 function mm_qty_fmt( $v ) {
@@ -183,4 +187,59 @@ function mm_unique_code( $name, array $taken ) {
 		$i++;
 	}
 	return $base . $i;
+}
+
+/** Стандартни размери за печат по площ (см). */
+function mm_standard_sizes() {
+	return array(
+		array( 'label' => '10×10 см', 'w' => 10.0, 'h' => 10.0 ),
+		array( 'label' => 'A6', 'w' => 10.5, 'h' => 14.8 ),
+		array( 'label' => 'A5', 'w' => 14.8, 'h' => 21.0 ),
+		array( 'label' => 'A4', 'w' => 21.0, 'h' => 29.7 ),
+		array( 'label' => 'A3+', 'w' => 32.9, 'h' => 48.3 ),
+	);
+}
+
+/**
+ * Разход на един вариант: фиксирана цена, или площ × цена на см², или цена на базова единица.
+ *
+ * @param float|string|null $override
+ */
+function mm_variant_cost( $unit_cost, $w, $h, $override = null ) {
+	if ( null !== $override && '' !== $override ) {
+		return round( (float) $override, 4 );
+	}
+	if ( (float) $w > 0 && (float) $h > 0 ) {
+		return round( (float) $w * (float) $h * (float) $unit_cost, 4 );
+	}
+	return (float) $unit_cost;
+}
+
+function mm_trim_num( $n ) {
+	return rtrim( rtrim( number_format( (float) $n, 2, '.', '' ), '0' ), '.' );
+}
+
+/**
+ * Редове "име | ширина | височина" (размерите по избор) стават варианти.
+ *
+ * @return array<int,array{label:string,w:float,h:float}>
+ */
+function mm_parse_variant_lines( $text, $with_sizes = false ) {
+	$out = array();
+	foreach ( preg_split( '/\R/u', (string) $text ) as $line ) {
+		$parts = array_map( 'trim', explode( '|', wp_strip_all_tags( $line ) ) );
+		$w     = $with_sizes && isset( $parts[1] ) ? mm_parse_decimal( $parts[1] ) : null;
+		$h     = $with_sizes && isset( $parts[2] ) ? mm_parse_decimal( $parts[2] ) : null;
+		$w     = null !== $w && $w > 0 ? $w : 0.0;
+		$h     = null !== $h && $h > 0 ? $h : 0.0;
+		$label = $parts[0];
+		if ( '' === $label && $w > 0 && $h > 0 ) {
+			$label = mm_trim_num( $w ) . '×' . mm_trim_num( $h ) . ' см';
+		}
+		if ( '' === $label ) {
+			continue;
+		}
+		$out[] = array( 'label' => $label, 'w' => $w, 'h' => $h );
+	}
+	return array_slice( $out, 0, 50 );
 }

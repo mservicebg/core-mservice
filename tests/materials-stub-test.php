@@ -16,7 +16,7 @@ function mysql2date($f,$d){return $d;} function wp_date($f){return '03.12.2026';
 class WP_Error{public $m;public $c;function __construct($c='',$m=''){$this->c=$c;$this->m=$m;}function get_error_message(){return $this->m;}function get_error_code(){return $this->c;}} function is_wp_error($x){return $x instanceof WP_Error;}
 class FakeDB{public $prefix='wp_';public $users='wp_users';public $rows=[];public $log=[];public $insert_id=0;
  function esc_like($s){return addcslashes($s,'_%\\');} function prepare($q,...$a){ if(count($a)==1&&is_array($a[0]))$a=$a[0]; $i=0; return preg_replace_callback('/%[sdfF]/',function($m)use(&$i,$a){$v=$a[$i++]??''; return $m[0]=='%d'?(int)$v:"'".addslashes($v)."'";},$q);}
- function get_results($q){$this->log[]=$q; return $this->rows;} function get_var($q){$this->log[]=$q;return 0;} function get_row($q){$this->log[]=$q;return null;} function query($q){$this->log[]=$q;return 1;}}
+ function get_results($q){$this->log[]=$q; return $this->rows;} function get_var($q){$this->log[]=$q;return 0;} public $row=null; function get_row($q){$this->log[]=$q;return $this->row;} function get_col($q){return [];} function query($q){$this->log[]=$q;return 1;}}
 $wpdb=new FakeDB;
 $dir='/home/claude/core-mservice/plugins/mservice-materials/';
 require $dir.'mservice-materials.php';
@@ -55,8 +55,16 @@ t('dec fmt', mm_dec(0.00001,6)==='0.000010' && mm_dec(1e-9,4)==='0.0000');
 // стойност
 $v=mm_value_rows([['stock'=>10,'avg'=>0.5,'fallback'=>0.4,'group'=>'A'],['stock'=>4,'avg'=>0,'fallback'=>2,'group'=>'B'],['stock'=>3,'avg'=>0,'fallback'=>0,'group'=>'B'],['stock'=>0,'avg'=>0,'fallback'=>0,'group'=>'C']]);
 t('value total', near($v['total'],13)&&$v['missing']===1&&near($v['groups']['A'],5)&&near($v['groups']['B'],8));
-t('money fmt', mm_money(1234.5)==='1 234,50 €'); t('cost fmt small', mm_cost_fmt(0.0019)==='0,0019 €'); t('qty fmt', mm_qty_fmt(50)==='50'&&mm_qty_fmt(1.5)==='1,5'&&mm_qty_fmt(0)==='0');
+t('money fmt', mm_money(1234.5)==='1 234,50 €'); t('cost fmt small', mm_cost_fmt(0.0019)==='0,0019 €' && mm_cost_fmt(1.185)==='1,185 €' && mm_cost_fmt(20)==='20,00 €' && mm_cost_fmt(0.4)==='0,40 €' && mm_cost_fmt(0.1900)==='0,19 €'); t('qty fmt', mm_qty_fmt(50)==='50'&&mm_qty_fmt(1.5)==='1,5'&&mm_qty_fmt(0)==='0');
 
+// печат по размери
+$u=mm_unit_cost(19,10000); t('dtf 10x10', near(mm_variant_cost($u,10,10),0.19)); t('dtf a4', near(mm_variant_cost($u,21,29.7),1.185));
+$u=mm_unit_cost(50,10000); t('uv a4', near(mm_variant_cost($u,21,29.7),3.1185)); $u=mm_unit_cost(13,10000); t('subl a4', near(mm_variant_cost($u,21,29.7),0.8108));
+t('override wins', near(mm_variant_cost(0.0019,29,39,1.92),1.92)); t('no size uses unit', near(mm_variant_cost(0.05,0,0,null),0.05)); t('empty override ignored', near(mm_variant_cost(0.0019,10,10,''),0.19));
+$l=mm_parse_variant_lines("A4 | 21 | 29,7\n | 10 | 10\n\nЧерен\n  | x | y", true);
+t('parse lines', count($l)===3 && $l[0]['label']==='A4' && near($l[0]['w'],21) && near($l[0]['h'],29.7) && $l[1]['label']==='10×10 см' && $l[2]['label']==='Черен' && $l[2]['w']==0);
+$l=mm_parse_variant_lines("A4 | 21 | 29", false); t('no sizes when stock', near($l[0]['w'],0));
+t('std sizes', count(mm_standard_sizes())===5);
 // автоматичен код на категория
 t('code basic', mm_unique_code('Химикали',[])==='ХИМ'); t('code taken longer', mm_unique_code('Химикали',['ХИМ'])==='ХИМИ');
 t('code taken twice', mm_unique_code('Химикали',['ХИМ','ХИМИ'])==='ХИМИК'); t('code short name', mm_unique_code('Аб',['АБ'])==='АБ2');
@@ -70,7 +78,7 @@ function render($fn){ob_start();$fn();return ob_get_clean();}
 $wpdb->rows=[]; $o=render('mm_screen_list'); t('list empty', strpos($o,'Примерни материали')!==false);
 $row=(object)['id'=>5,'material_id'=>2,'label'=>'Червен','sku'=>'ХИМ-0001-ЧЕР','photo_id'=>7,'mphoto'=>0,'min_qty'=>'10.0000','stock_qty'=>'4.0000','avg_cost'=>'0.400000','mname'=>'<script>x</script>Химикал','base_unit'=>'бр','price_gross'=>'20','purchase_size'=>'50','purchase_unit'=>'кутия','supplier_sku'=>'S1','kind'=>'stock','cname'=>'Химикали','sname'=>'Доставчик "А"','name'=>'Х','parent_id'=>0,'code'=>'ХИМ','active'=>1,'phone'=>'','website'=>'','note'=>''];
 $wpdb->rows=[$row]; $o=render('mm_screen_list');
-t('list row', strpos($o,'ХИМ-0001-ЧЕР')!==false && strpos($o,'mm-low')!==false && strpos($o,'0,4000 €')!==false);
+t('list row', strpos($o,'ХИМ-0001-ЧЕР')!==false && strpos($o,'mm-low')!==false && strpos($o,'0,40 €')!==false);
 t('list escapes', strpos($o,'<script>')===false && strpos($o,'&lt;script&gt;')!==false);
 t('list zoom link', strpos($o,'class="mm-zoom"')!==false);
 $_GET=['mm_err'=>'e_sup']; $o=render('mm_screen_list'); t('notice err', strpos($o,'Доставчикът е задължителен')!==false);
@@ -83,5 +91,10 @@ $o=render('mm_screen_value'); t('value screen', strpos($o,'Пари в мате�
 $wpdb->rows=[]; $o=render('mm_screen_history'); t('history empty', strpos($o,'Още няма движения')!==false);
 $o=render('mm_screen_suppliers'); t('suppliers screen', strpos($o,'Нов доставчик')!==false);
 $o=render('mm_screen_categories'); t('categories screen', strpos($o,'Нова категория')!==false);
+$m=(object)['id'=>3,'kind'=>'service','name'=>'DTF печат','sku_base'=>'ПЕЧ-0001','photo_id'=>0,'category_id'=>1,'supplier_id'=>1,'base_unit'=>'см²','purchase_unit'=>'м²','purchase_size'=>'10000','vat_rate'=>'20','price_with_vat'=>1,'price_net'=>'15.8333','price_vat'=>'3.1667','price_gross'=>'19','supplier_sku'=>'','note'=>'','active'=>1];
+$var=(object)['id'=>8,'material_id'=>3,'label'=>'A4','sku'=>'ПЕЧ-0001-A4','width_cm'=>'21.00','height_cm'=>'29.70','cost_override'=>null,'min_qty'=>0,'stock_qty'=>0,'avg_cost'=>0,'active'=>1,'name'=>'Х','parent_id'=>0,'code'=>'Х'];
+$wpdb->row=$m; $wpdb->rows=[$var]; $_GET=['mm_id'=>3]; $o=render('mm_screen_edit');
+t('edit service sizes table', strpos($o,'Фиксирана цена')!==false && strpos($o,'name="variants[8][w]"')!==false && strpos($o,'1,185 €')!==false && strpos($o,'623,7 см²')!==false);
+$_GET=[]; $wpdb->row=null; $wpdb->rows=[];
 $o=render('mm_screen_edit'); t('edit needs cat+sup', strpos($o,'категория')!==false);
 echo "ok=$ok bad=$bad\n";

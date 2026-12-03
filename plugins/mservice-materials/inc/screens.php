@@ -155,7 +155,7 @@ function mm_screen_edit() {
 	echo '<label>Категория' . mm_select( 'category_id', mm_options( $cats ), $val( 'category_id' ) ) . '</label>';
 	echo '<label>Доставчик (задължителен)' . mm_select( 'supplier_id', mm_options( $sups ), $val( 'supplier_id' ) ) . '</label>';
 	echo '<label>Код на доставчика<input class="mfd-field" name="supplier_sku" maxlength="80" value="' . esc_attr( $val( 'supplier_sku' ) ) . '"></label>';
-	echo '<label>Базова единица' . mm_select( 'base_unit', array( 'бр' => 'бр', 'см²' => 'см²', 'см' => 'см' ), $val( 'base_unit', 'бр' ) ) . '</label>';
+	echo '<label>Базова единица' . mm_select( 'base_unit', array( 'бр' => 'бр', 'см²' => 'см²', 'см' => 'см', 'мин' => 'мин' ), $val( 'base_unit', 'бр' ) ) . '</label>';
 	echo '<label>Единица на покупка<input class="mfd-field" name="purchase_unit" placeholder="кутия, ролка, лист" value="' . esc_attr( $val( 'purchase_unit' ) ) . '"></label>';
 	echo '<label>Размер на покупката (в базови единици; за услуга: колко базови единици е една мерна единица на цената)<input class="mfd-field" name="purchase_size" inputmode="decimal" required value="' . esc_attr( $m ? mm_qty_fmt( $m->purchase_size ) : '' ) . '"></label>';
 	echo '<label>Цена на покупка<input class="mfd-field" name="price" inputmode="decimal" required value="' . esc_attr( '' === $price_shown ? '' : mm_qty_fmt( $price_shown ) ) . '"></label>';
@@ -168,7 +168,8 @@ function mm_screen_edit() {
 	if ( $m ) {
 		echo '<label>Състояние' . mm_select( 'active', array( '1' => 'Активен', '0' => 'Неактивен' ), (string) (int) $m->active ) . '</label>';
 	}
-	echo '<label class="mm-wide">Варианти (по един на ред, например цветове). Празно = един вариант.<textarea class="mfd-field" name="variants" rows="3"></textarea></label>';
+	echo '<label class="mm-wide">Варианти: по един на ред (например цветове). Празно = един вариант. За печат по площ: <em>име | ширина | височина</em> в см, например „A4 | 21 | 29,7“.<textarea class="mfd-field" name="variants" rows="3"></textarea></label>';
+	echo '<label class="mm-check mm-wide"><input type="checkbox" name="std_sizes" value="1"> Добави стандартните размери за печат (10×10, A6, A5, A4, A3+). Само за вид „Услуга“.</label>';
 	echo '<label class="mm-wide">Бележка<textarea class="mfd-field" name="note" rows="2">' . esc_textarea( (string) $val( 'note' ) ) . '</textarea></label>';
 	echo '</div>';
 	if ( $m ) {
@@ -181,12 +182,30 @@ function mm_screen_edit() {
 		echo '<h2 class="mm-h2">Варианти</h2>';
 		mm_form_open( 'mm_save_variants' );
 		echo '<input type="hidden" name="id" value="' . (int) $id . '">';
-		echo '<table class="mfd-table"><thead><tr><th>Вариант</th><th>SKU</th><th class="num">Остатък</th><th>Минимум</th><th>Активен</th></tr></thead><tbody>';
-		foreach ( $vars as $v ) {
-			echo '<tr><td>' . esc_html( '' === $v->label ? '(основен)' : $v->label ) . '</td><td><span class="mfd-badge">' . esc_html( $v->sku ) . '</span></td>';
-			echo '<td class="num">' . esc_html( mm_qty_fmt( $v->stock_qty ) . ' ' . $m->base_unit ) . '</td>';
-			echo '<td><input class="mfd-field mm-narrow" name="variants[' . (int) $v->id . '][min]" inputmode="decimal" value="' . esc_attr( mm_qty_fmt( $v->min_qty ) ) . '"></td>';
-			echo '<td><input type="checkbox" name="variants[' . (int) $v->id . '][active]" value="1"' . checked( 1, (int) $v->active, false ) . '></td></tr>';
+		$svc  = 'service' === $m->kind;
+		$unit = mm_unit_cost( $m->price_gross, $m->purchase_size );
+		$unit = null === $unit ? 0.0 : $unit;
+		if ( $svc ) {
+			echo '<p class="mm-hint">Разход на бройка = площ × цена на единица (' . esc_html( mm_cost_fmt( $unit ) ) . ' за ' . esc_html( $m->base_unit ) . '), освен ако е зададена фиксирана цена.</p>';
+			echo '<table class="mfd-table"><thead><tr><th>Вариант</th><th>SKU</th><th>Ширина см</th><th>Височина см</th><th class="num">Площ</th><th class="num">Разход</th><th>Фиксирана цена</th><th>Активен</th></tr></thead><tbody>';
+			foreach ( $vars as $v ) {
+				$k = (int) $v->id;
+				echo '<tr><td>' . esc_html( '' === $v->label ? '(основен)' : $v->label ) . '</td><td><span class="mfd-badge">' . esc_html( $v->sku ) . '</span></td>';
+				echo '<td><input class="mfd-field mm-narrow" name="variants[' . $k . '][w]" inputmode="decimal" value="' . esc_attr( (float) $v->width_cm > 0 ? mm_trim_num( $v->width_cm ) : '' ) . '"></td>';
+				echo '<td><input class="mfd-field mm-narrow" name="variants[' . $k . '][h]" inputmode="decimal" value="' . esc_attr( (float) $v->height_cm > 0 ? mm_trim_num( $v->height_cm ) : '' ) . '"></td>';
+				echo '<td class="num">' . ( (float) $v->width_cm > 0 && (float) $v->height_cm > 0 ? esc_html( mm_qty_fmt( $v->width_cm * $v->height_cm ) . ' см²' ) : '–' ) . '</td>';
+				echo '<td class="num">' . esc_html( mm_cost_fmt( mm_variant_cost( $unit, $v->width_cm, $v->height_cm, $v->cost_override ) ) ) . '</td>';
+				echo '<td><input class="mfd-field mm-narrow" name="variants[' . $k . '][cost]" inputmode="decimal" value="' . esc_attr( null === $v->cost_override ? '' : mm_qty_fmt( $v->cost_override ) ) . '"></td>';
+				echo '<td><input type="checkbox" name="variants[' . $k . '][active]" value="1"' . checked( 1, (int) $v->active, false ) . '></td></tr>';
+			}
+		} else {
+			echo '<table class="mfd-table"><thead><tr><th>Вариант</th><th>SKU</th><th class="num">Остатък</th><th>Минимум</th><th>Активен</th></tr></thead><tbody>';
+			foreach ( $vars as $v ) {
+				echo '<tr><td>' . esc_html( '' === $v->label ? '(основен)' : $v->label ) . '</td><td><span class="mfd-badge">' . esc_html( $v->sku ) . '</span></td>';
+				echo '<td class="num">' . esc_html( mm_qty_fmt( $v->stock_qty ) . ' ' . $m->base_unit ) . '</td>';
+				echo '<td><input class="mfd-field mm-narrow" name="variants[' . (int) $v->id . '][min]" inputmode="decimal" value="' . esc_attr( mm_qty_fmt( $v->min_qty ) ) . '"></td>';
+				echo '<td><input type="checkbox" name="variants[' . (int) $v->id . '][active]" value="1"' . checked( 1, (int) $v->active, false ) . '></td></tr>';
+			}
 		}
 		echo '</tbody></table><button class="mfd-btn" type="submit">Запази вариантите</button></form>';
 	}

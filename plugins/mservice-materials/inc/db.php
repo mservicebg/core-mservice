@@ -75,6 +75,9 @@ function mm_install() {
   label varchar(120) NOT NULL DEFAULT '',
   sku varchar(60) NOT NULL,
   photo_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  width_cm decimal(10,2) NOT NULL DEFAULT 0,
+  height_cm decimal(10,2) NOT NULL DEFAULT 0,
+  cost_override decimal(18,6) NULL DEFAULT NULL,
   min_qty decimal(18,4) NOT NULL DEFAULT 0,
   stock_qty decimal(18,4) NOT NULL DEFAULT 0,
   avg_cost decimal(18,6) NOT NULL DEFAULT 0,
@@ -185,7 +188,11 @@ function mm_get_variant_rows( array $filters = array(), $limit = 500 ) {
 /** Брутна цена на базова единица за ред от mm_get_variant_rows. */
 function mm_row_fallback_cost( $row ) {
 	$c = mm_unit_cost( $row->price_gross, $row->purchase_size );
-	return null === $c ? 0.0 : $c;
+	$c = null === $c ? 0.0 : $c;
+	if ( isset( $row->kind ) && 'service' === $row->kind ) {
+		$c = mm_variant_cost( $c, isset( $row->width_cm ) ? $row->width_cm : 0, isset( $row->height_cm ) ? $row->height_cm : 0, isset( $row->cost_override ) ? $row->cost_override : null );
+	}
+	return $c;
 }
 
 function mm_count_low() {
@@ -243,8 +250,11 @@ function mm_add_variants( $material_id, array $labels, $min_qty = 0.0 ) {
 		$taken[] = (string) substr( (string) $e->sku, strlen( $m->sku_base ) + 1 );
 	}
 	$added = 0;
-	foreach ( $labels as $label ) {
-		$label = trim( wp_strip_all_tags( (string) $label ) );
+	foreach ( $labels as $item ) {
+		if ( ! is_array( $item ) ) {
+			$item = array( 'label' => (string) $item, 'w' => 0.0, 'h' => 0.0 );
+		}
+		$label = trim( wp_strip_all_tags( (string) $item['label'] ) );
 		if ( '' === $label && ( $exists || $added ) ) {
 			continue;
 		}
@@ -257,8 +267,15 @@ function mm_add_variants( $material_id, array $labels, $min_qty = 0.0 ) {
 		}
 		$ok = $wpdb->insert(
 			$vt,
-			array( 'material_id' => (int) $material_id, 'label' => $label, 'sku' => $sku, 'min_qty' => mm_dec( $min_qty ) ),
-			array( '%d', '%s', '%s', '%s' )
+			array(
+				'material_id' => (int) $material_id,
+				'label'       => $label,
+				'sku'         => $sku,
+				'width_cm'    => mm_dec( isset( $item['w'] ) ? $item['w'] : 0, 2 ),
+				'height_cm'   => mm_dec( isset( $item['h'] ) ? $item['h'] : 0, 2 ),
+				'min_qty'     => mm_dec( $min_qty ),
+			),
+			array( '%d', '%s', '%s', '%s', '%s', '%s' )
 		);
 		if ( false === $ok ) {
 			return new WP_Error( 'mm_db', 'Вариантът не можа да се запише.' );
