@@ -24,3 +24,5 @@ tr.mm-low td{background:var(--err-bg)}
 .mm-table a,.mm-act a,.mfd-alert a,.mm-form a,.mm-hint a,.mfd-details a{color:var(--acc)}
 .mm-table a:visited,.mm-act a:visited{color:var(--acc)}
 .mm-sizes{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}.mm-sizes legend{padding:0 6px;color:var(--mute);font-size:13px}
+.mm-danger{background:#b3261e;color:#fff}.mm-danger:hover{background:#8f1d17}
+@media (prefers-color-scheme:dark){.mm-danger{background:#ff8a80;color:#1a0b0a}}

@@ -28,6 +28,11 @@ function mm_form_open( $action, $multipart = false ) {
 	wp_nonce_field( $action );
 }
 
+function mm_has_samples() {
+	global $wpdb;
+	return (bool) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . mm_table( 'materials' ) . " WHERE name LIKE '%(пример)%'" );
+}
+
 function mm_get( $key, $default = '' ) {
 	return isset( $_GET[ $key ] ) && is_scalar( $_GET[ $key ] ) ? sanitize_text_field( wp_unslash( $_GET[ $key ] ) ) : $default;
 }
@@ -94,10 +99,15 @@ function mm_screen_list() {
 		return;
 	}
 
+	if ( $admin && ! array_filter( $f ) && mm_has_samples() ) {
+		mm_form_open( 'mm_delete_samples' );
+		echo '<button class="mfd-btn mm-alt" type="submit" onclick="return confirm(\'Да се изтрият ли примерните материали със записите им?\')">Изтрий примерните материали</button></form>';
+	}
 	echo '<table class="mfd-table mm-table"><thead><tr><th></th><th>Материал</th><th>SKU</th><th>Категория</th><th>Доставчик</th><th class="num">Остатък</th><th class="num">Минимум</th><th class="num">Цена/ед.</th><th></th></tr></thead><tbody>';
 	foreach ( $rows as $r ) {
 		$low  = 'stock' === $r->kind && (float) $r->min_qty > 0 && (float) $r->stock_qty < (float) $r->min_qty;
 		$cost = (float) $r->avg_cost > 0 ? (float) $r->avg_cost : mm_row_fallback_cost( $r );
+		$cost = mm_billable_cost( $cost, $r->base_unit );
 		$name = $r->mname . ( '' !== $r->label ? ' · ' . $r->label : '' );
 		echo '<tr' . ( $low ? ' class="mm-low"' : '' ) . '>';
 		echo '<td>' . mm_thumb( $r->photo_id ? $r->photo_id : $r->mphoto, $name ) . '</td>';
@@ -211,6 +221,21 @@ function mm_screen_edit() {
 			}
 		}
 		echo '</tbody></table><button class="mfd-btn" type="submit">Запази вариантите</button></form>';
+
+		$moves = mm_count_movements( $id );
+		echo '<h2 class="mm-h2">Изтриване</h2>';
+		if ( $moves ) {
+			echo '<p class="mm-hint">Материалът има ' . (int) $moves . ' движения. По-добре го направи <strong>неактивен</strong> (по-горе, „Състояние“): скрива се от списъците, а историята остава за счетоводството. Пълно изтриване маха и движенията и не се връща.</p>';
+		} else {
+			echo '<p class="mm-hint">Материалът няма движения и може да се изтрие.</p>';
+		}
+		mm_form_open( 'mm_delete_material' );
+		echo '<input type="hidden" name="id" value="' . (int) $id . '">';
+		echo '<label class="mm-check"><input type="checkbox" name="confirm" value="1"> Потвърждавам изтриването на „' . esc_html( $m->name ) . '“</label>';
+		if ( $moves ) {
+			echo '<label class="mm-check"><input type="checkbox" name="with_history" value="1"> Изтрий и историята на движенията (необратимо)</label>';
+		}
+		echo '<button class="mfd-btn mm-danger" type="submit">Изтрий материала</button></form>';
 	}
 }
 

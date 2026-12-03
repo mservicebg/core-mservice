@@ -58,9 +58,11 @@ t('value total', near($v['total'],13)&&$v['missing']===1&&near($v['groups']['A']
 t('money fmt', mm_money(1234.5)==='1 234,50 €'); t('cost fmt small', mm_cost_fmt(0.0019)==='0,0019 €' && mm_cost_fmt(1.185)==='1,185 €' && mm_cost_fmt(20)==='20,00 €' && mm_cost_fmt(0.4)==='0,40 €' && mm_cost_fmt(0.1900)==='0,19 €'); t('qty fmt', mm_qty_fmt(50)==='50'&&mm_qty_fmt(1.5)==='1,5'&&mm_qty_fmt(0)==='0');
 
 // печат по размери
-$u=mm_unit_cost(19,10000); t('dtf 10x10', near(mm_variant_cost($u,10,10),0.19)); t('dtf a4', near(mm_variant_cost($u,21,29.7),1.185));
-$u=mm_unit_cost(50,10000); t('uv a4', near(mm_variant_cost($u,21,29.7),3.1185)); $u=mm_unit_cost(13,10000); t('subl a4', near(mm_variant_cost($u,21,29.7),0.8108));
-t('override wins', near(mm_variant_cost(0.0019,29,39,1.92),1.92)); t('no size uses unit', near(mm_variant_cost(0.05,0,0,null),0.05)); t('empty override ignored', near(mm_variant_cost(0.0019,10,10,''),0.19));
+$u=mm_unit_cost(19,10000); t('dtf 10x10', near(mm_variant_cost($u,10,10),0.19)); t('dtf a4 rounds up', near(mm_variant_cost($u,21,29.7),1.19));
+$u=mm_unit_cost(50,10000); t('uv a4 rounds up', near(mm_variant_cost($u,21,29.7),3.12)); $u=mm_unit_cost(13,10000); t('subl a4 rounds up', near(mm_variant_cost($u,21,29.7),0.82));
+t('override wins', near(mm_variant_cost(0.0019,29,39,1.92),1.92)); t('override rounds up', near(mm_variant_cost(0.0019,29,39,1.921),1.93));
+t('ceil float noise', near(mm_ceil_cents(0.19),0.19) && near(mm_ceil_cents(0.191),0.20) && near(mm_ceil_cents(0.1900000001),0.19) && near(mm_ceil_cents(1.185),1.19) && near(mm_ceil_cents(0),0) && near(mm_ceil_cents(5),5));
+t('billable pcs', near(mm_billable_cost(0.4333,'бр'),0.44) && near(mm_billable_cost(0.0019,'см²'),0.0019) && near(mm_billable_cost(0.05,'мин'),0.05)); t('no size uses unit', near(mm_variant_cost(0.05,0,0,null),0.05)); t('empty override ignored', near(mm_variant_cost(0.0019,10,10,''),0.19));
 $l=mm_parse_variant_lines("A4 | 21 | 29,7\n | 10 | 10\n\nЧерен\n  | x | y", true);
 t('parse lines', count($l)===3 && $l[0]['label']==='A4' && near($l[0]['w'],21) && near($l[0]['h'],29.7) && $l[1]['label']==='10×10 см' && $l[2]['label']==='Черен' && $l[2]['w']==0);
 $l=mm_parse_variant_lines("A4 | 21 | 29", false); t('no sizes when stock', near($l[0]['w'],0));
@@ -95,7 +97,8 @@ $o=render('mm_screen_categories'); t('categories screen', strpos($o,'Нова к
 $m=(object)['id'=>3,'kind'=>'service','name'=>'DTF печат','sku_base'=>'ПЕЧ-0001','photo_id'=>0,'category_id'=>1,'supplier_id'=>1,'base_unit'=>'см²','purchase_unit'=>'м²','purchase_size'=>'10000','vat_rate'=>'20','price_with_vat'=>1,'price_net'=>'15.8333','price_vat'=>'3.1667','price_gross'=>'19','supplier_sku'=>'','note'=>'','active'=>1];
 $var=(object)['id'=>8,'material_id'=>3,'label'=>'A4','sku'=>'ПЕЧ-0001-A4','width_cm'=>'21.00','height_cm'=>'29.70','cost_override'=>null,'min_qty'=>0,'stock_qty'=>0,'avg_cost'=>0,'active'=>1,'name'=>'Х','parent_id'=>0,'code'=>'Х'];
 $wpdb->row=$m; $wpdb->rows=[$var]; $_GET=['mm_id'=>3]; $o=render('mm_screen_edit');
-t('edit service sizes table', strpos($o,'Фиксирана цена')!==false && strpos($o,'name="variants[8][w]"')!==false && strpos($o,'1,185 €')!==false && strpos($o,'623,7 см²')!==false);
+t('edit has delete form', strpos($o,'name="confirm"')!==false && strpos($o,'mm_delete_material')!==false);
+t('edit service sizes table', strpos($o,'Фиксирана цена')!==false && strpos($o,'name="variants[8][w]"')!==false && strpos($o,'1,19 €')!==false && strpos($o,'623,7 см²')!==false);
 $_GET=[]; $wpdb->row=null; $wpdb->rows=[];
 $o=render('mm_screen_edit'); t('edit needs cat+sup', strpos($o,'категория')!==false);
 echo "ok=$ok bad=$bad\n";

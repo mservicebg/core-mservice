@@ -6,7 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-foreach ( array( 'save_material', 'save_print', 'add_variants', 'save_variants', 'move', 'count', 'save_supplier', 'save_category', 'seed' ) as $mm_a ) {
+foreach ( array( 'save_material', 'delete_material', 'delete_samples', 'save_print', 'add_variants', 'save_variants', 'move', 'count', 'save_supplier', 'save_category', 'seed' ) as $mm_a ) {
 	add_action( 'admin_post_mm_' . $mm_a, 'mm_handle_' . $mm_a );
 }
 unset( $mm_a );
@@ -34,6 +34,9 @@ function mm_messages() {
 		'e_code'   => 'Кодът трябва да има поне 2 букви или цифри и да е уникален.',
 		'e_db'     => 'Записът не успя. Опитайте отново.',
 		'e_none'   => 'Няма какво да се запише.',
+		'deleted'  => 'Изтрито.',
+		'e_history' => 'Материалът има движения. Направи го неактивен (архив) или изтрий и историята с отметката.',
+		'e_confirm' => 'Потвърди изтриването с отметката.',
 		'e_kind'   => 'Невалиден вид материал.',
 		'e_service' => 'Услугите не се водят на склад.',
 		'e_stock'  => 'Няма достатъчно количество на склада.',
@@ -457,4 +460,35 @@ function mm_handle_save_print() {
 		mm_back( 'print', 'e_db' );
 	}
 	mm_back( 'edit', 'saved', array( 'mm_id' => $id ) );
+}
+
+function mm_handle_delete_material() {
+	mm_guard( 'mm_delete_material', 'manage_options', 'list' );
+	$id = (int) mm_post( 'id', 0 );
+	if ( '1' !== (string) mm_post( 'confirm' ) ) {
+		mm_back( 'edit', 'e_confirm', array( 'mm_id' => $id ) );
+	}
+	$r = mm_delete_material( $id, '1' === (string) mm_post( 'with_history' ) );
+	if ( is_wp_error( $r ) ) {
+		mm_back( 'edit', 'mm_history' === $r->get_error_code() ? 'e_history' : 'e_db', array( 'mm_id' => $id ) );
+	}
+	mm_back( 'list', 'deleted' );
+}
+
+/** Трие примерните материали (с „(пример)“ в името) и примерния доставчик, ако е останал без материали. */
+function mm_handle_delete_samples() {
+	global $wpdb;
+	mm_guard( 'mm_delete_samples', 'manage_options', 'list' );
+	$mt  = mm_table( 'materials' );
+	$ids = (array) $wpdb->get_col( "SELECT id FROM $mt WHERE name LIKE '%(пример)%'" );
+	foreach ( $ids as $id ) {
+		mm_delete_material( (int) $id, true );
+	}
+	$st = mm_table( 'suppliers' );
+	foreach ( (array) $wpdb->get_col( "SELECT id FROM $st WHERE name='Примерен доставчик'" ) as $sid ) {
+		if ( ! (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $mt WHERE supplier_id=%d", (int) $sid ) ) ) {
+			$wpdb->delete( $st, array( 'id' => (int) $sid ), array( '%d' ) );
+		}
+	}
+	mm_back( 'list', $ids ? 'deleted' : 'e_none' );
 }

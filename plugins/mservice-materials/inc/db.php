@@ -376,3 +376,38 @@ function mm_record_movement( $variant_id, $type, $qty, $cost, array $meta = arra
 	$wpdb->query( 'COMMIT' );
 	return $id;
 }
+
+function mm_count_movements( $material_id ) {
+	global $wpdb;
+	return (int) $wpdb->get_var( $wpdb->prepare(
+		'SELECT COUNT(*) FROM ' . mm_table( 'movements' ) . ' x JOIN ' . mm_table( 'variants' ) . ' v ON v.id=x.variant_id WHERE v.material_id=%d',
+		(int) $material_id
+	) );
+}
+
+/**
+ * Изтрива материал с вариантите му. Ако има движения, изисква изрично $with_history.
+ *
+ * @return true|WP_Error
+ */
+function mm_delete_material( $material_id, $with_history = false ) {
+	global $wpdb;
+	$material_id = (int) $material_id;
+	if ( ! mm_get_material( $material_id ) ) {
+		return new WP_Error( 'mm_nomat', 'Материалът не е намерен.' );
+	}
+	if ( mm_count_movements( $material_id ) > 0 && ! $with_history ) {
+		return new WP_Error( 'mm_history', 'Материалът има движения.' );
+	}
+	$vt = mm_table( 'variants' );
+	$wpdb->query( 'START TRANSACTION' );
+	$r1 = $wpdb->query( $wpdb->prepare( 'DELETE x FROM ' . mm_table( 'movements' ) . " x JOIN $vt v ON v.id=x.variant_id WHERE v.material_id=%d", $material_id ) );
+	$r2 = $wpdb->delete( $vt, array( 'material_id' => $material_id ), array( '%d' ) );
+	$r3 = $wpdb->delete( mm_table( 'materials' ), array( 'id' => $material_id ), array( '%d' ) );
+	if ( false === $r1 || false === $r2 || false === $r3 ) {
+		$wpdb->query( 'ROLLBACK' );
+		return new WP_Error( 'mm_db', 'Изтриването не успя.' );
+	}
+	$wpdb->query( 'COMMIT' );
+	return true;
+}

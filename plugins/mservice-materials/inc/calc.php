@@ -211,12 +211,25 @@ function mm_standard_sizes( $with_gang = false ) {
  */
 function mm_variant_cost( $unit_cost, $w, $h, $override = null ) {
 	if ( null !== $override && '' !== $override ) {
-		return round( (float) $override, 4 );
+		return mm_ceil_cents( (float) $override );
 	}
 	if ( (float) $w > 0 && (float) $h > 0 ) {
-		return round( (float) $w * (float) $h * (float) $unit_cost, 4 );
+		return mm_ceil_cents( (float) $w * (float) $h * (float) $unit_cost );
 	}
 	return (float) $unit_cost;
+}
+
+/** Закръгляне нагоре до цент. Първо се чисти плаващата грешка (19,000000000000004 не става 20). */
+function mm_ceil_cents( $v ) {
+	return ceil( round( (float) $v * 100, 6 ) ) / 100;
+}
+
+/**
+ * Разход, който се показва и влага в рецепта: на бройка и на печатен размер е нагоре до цент.
+ * Цената на см², см и минута остава точна, иначе 0,0019 € би станала 0,01 €.
+ */
+function mm_billable_cost( $unit_cost, $base_unit ) {
+	return 'бр' === $base_unit ? mm_ceil_cents( $unit_cost ) : (float) $unit_cost;
 }
 
 function mm_trim_num( $n ) {
