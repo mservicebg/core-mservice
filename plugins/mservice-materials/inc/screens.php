@@ -72,25 +72,36 @@ function mm_options( array $objs ) {
 /* ---------------------------------------------------------------- */
 
 function mm_screen_list() {
+	mm_render_list( 'stock' );
+}
+
+function mm_screen_services() {
+	mm_render_list( 'service' );
+}
+
+function mm_render_list( $kind ) {
 	mm_notice();
-	$f = array( 'q' => mm_get( 'q' ), 'cat' => (int) mm_get( 'cat', 0 ), 'sup' => (int) mm_get( 'sup', 0 ), 'low' => mm_get( 'low' ) ? 1 : 0 );
-	$rows = mm_get_variant_rows( $f );
+	$svc_list = 'service' === $kind;
+	$f = array( 'q' => mm_get( 'q' ), 'cat' => (int) mm_get( 'cat', 0 ), 'sup' => (int) mm_get( 'sup', 0 ), 'low' => mm_get( 'low' ) && ! $svc_list ? 1 : 0 );
+	$rows = mm_get_variant_rows( array_merge( $f, array( 'kind' => $kind ) ) );
 	$admin = current_user_can( 'manage_options' );
 
-	echo '<form method="get" class="mm-filter" action="' . esc_url( mm_url( 'list' ) ) . '">';
+	echo '<form method="get" class="mm-filter" action="' . esc_url( mm_url( $svc_list ? 'services' : 'list' ) ) . '">';
 	echo '<input class="mfd-field" type="search" name="q" placeholder="Име, SKU или код на доставчика" value="' . esc_attr( $f['q'] ) . '">';
 	echo mm_select( 'cat', mm_options( mm_get_categories() ), $f['cat'], 'Всички категории' );
 	echo mm_select( 'sup', mm_options( mm_get_suppliers() ), $f['sup'], 'Всички доставчици' );
-	echo '<label class="mm-check"><input type="checkbox" name="low" value="1"' . checked( 1, $f['low'], false ) . '> Под минимума</label>';
+	if ( ! $svc_list ) {
+		echo '<label class="mm-check"><input type="checkbox" name="low" value="1"' . checked( 1, $f['low'], false ) . '> Под минимума</label>';
+	}
 	echo '<button class="mfd-btn" type="submit">Търси</button>';
 	if ( $admin ) {
-		echo '<a class="mfd-btn mm-alt" href="' . esc_url( mm_url( 'edit' ) ) . '">Нов материал</a>';
+		echo '<a class="mfd-btn mm-alt" href="' . esc_url( mm_url( $svc_list ? 'print' : 'edit' ) ) . '">' . ( $svc_list ? 'Нов печатен материал' : 'Нов материал' ) . '</a>';
 	}
 	echo '</form>';
 
 	if ( ! $rows ) {
-		echo '<div class="mfd-empty"><p>Няма материали' . ( array_filter( $f ) ? ' по този филтър.' : '.' ) . '</p>';
-		if ( $admin && ! array_filter( $f ) ) {
+		echo '<div class="mfd-empty"><p>' . ( $svc_list ? 'Няма печатни услуги' : 'Няма материали' ) . ( array_filter( $f ) ? ' по този филтър.' : '.' ) . '</p>';
+		if ( $admin && ! $svc_list && ! array_filter( $f ) ) {
 			echo '<p>Започни с категории и доставчици, после добави материал. Или виж как изглежда с примерни данни:</p>';
 			mm_form_open( 'mm_seed' );
 			echo '<button class="mfd-btn" type="submit">Примерни материали</button></form>';
@@ -99,7 +110,7 @@ function mm_screen_list() {
 		return;
 	}
 
-	if ( $admin && ! array_filter( $f ) && mm_has_samples() ) {
+	if ( $admin && ! $svc_list && ! array_filter( $f ) && mm_has_samples() ) {
 		mm_form_open( 'mm_delete_samples' );
 		echo '<button class="mfd-btn mm-alt" type="submit" onclick="return confirm(\'Да се изтрият ли примерните материали със записите им?\')">Изтрий примерните материали</button></form>';
 	}
