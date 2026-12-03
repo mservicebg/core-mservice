@@ -64,6 +64,7 @@ $res=mfd_authenticate_gate('U','u','p'); t('auth locked', $res instanceof WP_Err
 $cnt=reset($GLOBALS['T'])['count']; mfd_record_failure('u',$res); t('locked attempt not counted', reset($GLOBALS['T'])['count']===$cnt);
 mfd_clear_failures(); t('cleared', !$GLOBALS['T']);
 $_SERVER['REMOTE_ADDR']='bad'; t('bad ip', mfd_client_ip()==='unknown');
+define('MFD_PROXY_HEADER','HTTP_CF_CONNECTING_IP'); $_SERVER['REMOTE_ADDR']='10.0.0.1'; $_SERVER['HTTP_CF_CONNECTING_IP']='5.6.7.8, 9.9.9.9'; t('proxy header', mfd_client_ip()==='5.6.7.8'); $_SERVER['HTTP_CF_CONNECTING_IP']='junk'; t('proxy junk', mfd_client_ip()==='unknown'); unset($_SERVER['HTTP_CF_CONNECTING_IP']); t('proxy header absent falls back', mfd_client_ip()==='10.0.0.1');
 $e=new WP_Error('invalid_username','Unknown user'); $e=mfd_generic_login_errors($e); t('generic', $e->get_error_message('mfd_generic')==='Грешно потребителско име или парола.' && $e->get_error_message('invalid_username')==='');
 t('session', mfd_session_length(1,0,true)===604800 && mfd_session_length(1,0,false)===43200);
 t('rest users hidden', !isset(mfd_hide_user_endpoints(['/wp/v2/users'=>1,'/wp/v2/users/(?P<id>)'=>1,'/m-hub/v1/x'=>1])['/wp/v2/users']) && isset(mfd_hide_user_endpoints(['/m-hub/v1/x'=>1])['/m-hub/v1/x']));

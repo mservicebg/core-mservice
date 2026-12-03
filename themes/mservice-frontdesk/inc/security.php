@@ -104,7 +104,12 @@ function mfd_robots_txt() {
 
 function mfd_client_ip() {
 	$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? (string) $_SERVER['REMOTE_ADDR'] : '';
-	// Зад Cloudflare или друг прокси адресът се подава през този филтър, не се вярва на заглавия по подразбиране.
+	// Зад Cloudflare: в wp-config.php добави define( 'MFD_PROXY_HEADER', 'HTTP_CF_CONNECTING_IP' );
+	// Включвай го само ако сайтът наистина е зад това прокси, иначе заглавието може да се подправи.
+	if ( defined( 'MFD_PROXY_HEADER' ) && isset( $_SERVER[ MFD_PROXY_HEADER ] ) ) {
+		$parts = explode( ',', (string) $_SERVER[ MFD_PROXY_HEADER ] );
+		$ip    = trim( $parts[0] );
+	}
 	$ip = (string) apply_filters( 'mfd_client_ip', $ip );
 	return filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : 'unknown';
 }
