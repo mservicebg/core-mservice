@@ -64,3 +64,96 @@
 		document.addEventListener('keydown', onKey);
 	});
 })();
+
+/* Етикети: Code128-B баркод + печат през браузъра (Zebra LP 2844 с драйвер: размерът на етикета се настройва тук). */
+(function () {
+	var P = ['212222','222122','222221','121223','121322','131222','122213','122312','132212','221213','221312','231212','112232','122132','122231','113222','123122','123221','223211','221132','221231','213212','223112','312131','311222','321122','321221','312212','322112','322211','212123','212321','232121','111323','131123','131321','112313','132113','132311','211313','231113','231311','112133','112331','132131','113123','113321','133121','313121','211331','231131','213113','213311','213131','311123','311321','331121','312113','312311','332111','314111','221411','431111','111224','111422','121124','121421','141122','141221','112214','112412','122114','122411','142112','142211','241211','221114','413111','241112','134111','111242','121142','121241','114212','124112','124211','411212','421112','421211','212141','214121','412121','111143','111341','131141','114113','114311','411113','411311','113141','114131','311141','411131','211412','211214','211232','2331112'];
+	function code128(txt) {
+		var v = [104], sum = 104, i, w = '';
+		for (i = 0; i < txt.length; i++) {
+			var c = txt.charCodeAt(i) - 32;
+			if (c < 0 || c > 94) { return null; }
+			v.push(c); sum += c * (i + 1);
+		}
+		v.push(sum % 103); v.push(106);
+		for (i = 0; i < v.length; i++) { w += P[v[i]]; }
+		return w;
+	}
+	function barcodeSvg(txt) {
+		var w = code128(txt);
+		if (!w) { return { svg: '', modules: 0 }; }
+		var x = 10, bars = '', bar = true, i, n;
+		for (i = 0; i < w.length; i++) {
+			n = parseInt(w.charAt(i), 10);
+			if (bar) { bars += '<rect x="' + x + '" y="0" width="' + n + '" height="100"/>'; }
+			x += n; bar = !bar;
+		}
+		var total = x + 10;
+		return { svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + total + ' 100" preserveAspectRatio="none" fill="#000">' + bars + '</svg>', modules: total };
+	}
+	function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+	function store(k, v) { try { if (v === undefined) { return window.localStorage.getItem(k); } window.localStorage.setItem(k, v); } catch (e) { return null; } return null; }
+
+	function labelHtml(d, wmm, hmm) {
+		var b = barcodeSvg(d.code);
+		var bh = Math.max(6, Math.round(hmm * 0.38));
+		return '<div class="mm-lbl" style="width:' + wmm + 'mm;height:' + hmm + 'mm">' +
+			'<div class="mm-lbl-name">' + esc(d.name) + '</div>' +
+			(d.variant ? '<div class="mm-lbl-var">' + esc(d.variant) + '</div>' : '') +
+			'<div class="mm-lbl-bc" style="height:' + bh + 'mm">' + b.svg + '</div>' +
+			'<div class="mm-lbl-sku">' + esc(d.sku) + '</div></div>';
+	}
+
+	function open(d) {
+		var ov = document.createElement('div');
+		ov.className = 'mm-lbl-overlay';
+		var w = parseFloat(store('mm_lbl_w')) || 50, h = parseFloat(store('mm_lbl_h')) || 30, c = 1;
+		ov.innerHTML = '<div class="mm-lbl-box" role="dialog" aria-label="Печат на етикет">' +
+			'<h3>Етикет: ' + esc(d.name + (d.variant ? ' · ' + d.variant : '')) + '</h3>' +
+			'<div class="mm-lbl-form"><label>Ширина (мм)<input class="mfd-field" id="mm-lw" type="number" min="20" max="110" step="1" value="' + w + '"></label>' +
+			'<label>Височина (мм)<input class="mfd-field" id="mm-lh" type="number" min="15" max="200" step="1" value="' + h + '"></label>' +
+			'<label>Брой етикети<input class="mfd-field" id="mm-lc" type="number" min="1" max="200" step="1" value="1"></label></div>' +
+			'<div class="mm-lbl-prev" id="mm-lp"></div><p class="mm-hint" id="mm-lw-hint"></p>' +
+			'<div class="mm-lbl-act"><button class="mfd-btn" id="mm-lprint" type="button">Печат</button> <button class="mfd-btn mm-alt" id="mm-lclose" type="button">Затвори</button></div>' +
+			'<p class="mm-hint">В прозореца за печат избери принтера и размера на хартията, равен на етикета. Баркодът е кодът на варианта (за бъдещ скенер).</p></div>';
+		document.body.appendChild(ov);
+		var iw = ov.querySelector('#mm-lw'), ih = ov.querySelector('#mm-lh'), ic = ov.querySelector('#mm-lc'), pv = ov.querySelector('#mm-lp'), hint = ov.querySelector('#mm-lw-hint');
+		function size() {
+			w = Math.min(110, Math.max(20, parseFloat(iw.value) || 50));
+			h = Math.min(200, Math.max(15, parseFloat(ih.value) || 30));
+			c = Math.min(200, Math.max(1, parseInt(ic.value, 10) || 1));
+		}
+		function draw() {
+			size();
+			pv.innerHTML = labelHtml(d, w, h);
+			var m = barcodeSvg(d.code).modules, mm = m ? (w - 3) / m : 0;
+			hint.textContent = mm && mm < 0.25 ? 'Баркодът е прекалено гъст за 203 dpi (тясната линия ' + mm.toFixed(2) + ' мм). Увеличи ширината.' : '';
+		}
+		function close() { ov.remove(); document.removeEventListener('keydown', key); }
+		function key(e) { if (e.key === 'Escape') { close(); } }
+		[iw, ih, ic].forEach(function (el) { el.addEventListener('input', draw); });
+		ov.querySelector('#mm-lclose').addEventListener('click', close);
+		ov.addEventListener('click', function (e) { if (e.target === ov) { close(); } });
+		document.addEventListener('keydown', key);
+		ov.querySelector('#mm-lprint').addEventListener('click', function () {
+			size(); store('mm_lbl_w', String(w)); store('mm_lbl_h', String(h));
+			var st = document.getElementById('mm-lbl-style');
+			if (!st) { st = document.createElement('style'); st.id = 'mm-lbl-style'; document.head.appendChild(st); }
+			st.textContent = '@page{size:' + w + 'mm ' + h + 'mm;margin:0}';
+			var box = document.getElementById('mm-lbl-print');
+			if (!box) { box = document.createElement('div'); box.id = 'mm-lbl-print'; document.body.appendChild(box); }
+			var html = '', i;
+			for (i = 0; i < c; i++) { html += labelHtml(d, w, h); }
+			box.innerHTML = html;
+			window.print();
+		});
+		draw();
+	}
+
+	document.addEventListener('click', function (e) {
+		var a = e.target.closest ? e.target.closest('a.mm-label-btn') : null;
+		if (!a) { return; }
+		e.preventDefault();
+		open({ name: a.getAttribute('data-name') || '', variant: a.getAttribute('data-var') || '', sku: a.getAttribute('data-sku') || '', code: a.getAttribute('data-code') || '' });
+	});
+})();
