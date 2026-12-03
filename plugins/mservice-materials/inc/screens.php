@@ -146,6 +146,9 @@ function mm_screen_edit() {
 
 	if ( $m ) {
 		echo '<p><span class="mfd-badge">SKU ' . esc_html( $m->sku_base ) . '</span> ' . mm_thumb( $m->photo_id, $m->name ) . '</p>';
+		if ( 'service' === $m->kind && 'см²' === $m->base_unit && (float) $m->purchase_size > 0 ) {
+			echo '<p class="mm-hint">Цена на м²: <strong>' . esc_html( mm_money( (float) $m->price_gross / (float) $m->purchase_size * 10000 ) ) . '</strong> с ДДС (нето ' . esc_html( mm_money( (float) $m->price_net / (float) $m->purchase_size * 10000 ) ) . '). Размерите са във вариантите по-долу.</p>';
+		}
 	}
 	mm_form_open( 'mm_save_material', true );
 	echo '<input type="hidden" name="id" value="' . (int) $id . '">';
@@ -358,4 +361,31 @@ function mm_category_form( $c, array $tops ) {
 		echo '<label>Състояние' . mm_select( 'active', array( '1' => 'Активна', '0' => 'Неактивна' ), (string) (int) $c->active ) . '</label>';
 	}
 	echo '</div><button class="mfd-btn" type="submit">Запази</button></form>';
+}
+
+/** Бърза форма за печатен материал: цена на м² и размери от списък. */
+function mm_screen_print() {
+	mm_notice();
+	$sups = mm_get_suppliers();
+	if ( ! $sups ) {
+		echo '<div class="mfd-alert mfd-alert-err">Първо добави <a href="' . esc_url( mm_url( 'suppliers' ) ) . '">доставчик</a>.</div>';
+		return;
+	}
+	echo '<p class="mm-hint">Един печатен материал (DTF, UV DTF, сублимация) = една цена на м² и избрани размери. Разходът на всеки размер = площ × цена на м². Фиксирана цена за размер се задава после в „Материал“.</p>';
+	mm_form_open( 'mm_save_print' );
+	echo '<div class="mm-grid">';
+	echo '<label>Име<input class="mfd-field" name="name" required maxlength="190" placeholder="DTF печат"></label>';
+	echo '<label>Доставчик' . mm_select( 'supplier_id', mm_options( $sups ), 0 ) . '</label>';
+	echo '<label>Цена на м²<input class="mfd-field" name="price" inputmode="decimal" required placeholder="19"></label>';
+	echo '<label>Цената е въведена' . mm_select( 'price_with_vat', array( '1' => 'с ДДС', '0' => 'без ДДС' ), '1' ) . '</label>';
+	echo '<label>Ставка ДДС' . mm_select( 'vat_rate', array( '20' => '20%', '0' => '0% (без ДДС)' ), '20' ) . '</label>';
+	echo '</div>';
+	echo '<fieldset class="mm-sizes"><legend>Размери</legend>';
+	foreach ( mm_standard_sizes( true ) as $i => $sz ) {
+		$area = $sz['w'] * $sz['h'];
+		echo '<label class="mm-check"><input type="checkbox" name="sizes[]" value="' . (int) $i . '"' . ( $i < 5 ? ' checked' : '' ) . '> ' . esc_html( $sz['label'] ) . ' <span class="mm-hint">' . esc_html( mm_trim_num( $sz['w'] ) . '×' . mm_trim_num( $sz['h'] ) . ' см · ' . mm_qty_fmt( $area ) . ' см²' ) . '</span></label>';
+	}
+	echo '</fieldset>';
+	echo '<label class="mm-wide">Свои размери (по един на ред: име | ширина | височина в см)<textarea class="mfd-field" name="custom_sizes" rows="3" placeholder="Кръг 15 | 15 | 15"></textarea></label>';
+	echo '<button class="mfd-btn" type="submit">Създай печатен материал</button></form>';
 }

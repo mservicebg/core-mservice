@@ -64,13 +64,13 @@ t('override wins', near(mm_variant_cost(0.0019,29,39,1.92),1.92)); t('no size us
 $l=mm_parse_variant_lines("A4 | 21 | 29,7\n | 10 | 10\n\nЧерен\n  | x | y", true);
 t('parse lines', count($l)===3 && $l[0]['label']==='A4' && near($l[0]['w'],21) && near($l[0]['h'],29.7) && $l[1]['label']==='10×10 см' && $l[2]['label']==='Черен' && $l[2]['w']==0);
 $l=mm_parse_variant_lines("A4 | 21 | 29", false); t('no sizes when stock', near($l[0]['w'],0));
-t('std sizes', count(mm_standard_sizes())===5);
+t('std sizes', count(mm_standard_sizes())===5 && count(mm_standard_sizes(true))===6 && mm_standard_sizes(true)[5]['label']==='29×39 см');
 // автоматичен код на категория
 t('code basic', mm_unique_code('Химикали',[])==='ХИМ'); t('code taken longer', mm_unique_code('Химикали',['ХИМ'])==='ХИМИ');
 t('code taken twice', mm_unique_code('Химикали',['ХИМ','ХИМИ'])==='ХИМИК'); t('code short name', mm_unique_code('Аб',['АБ'])==='АБ2');
 t('code empty name', mm_unique_code('!!!',[])==='КАТ'); t('code latin', mm_unique_code('Cups',[])==='CUP');
 // регистрация
-$m=mm_register_module([]); t('module reg', $m[0]['slug']==='materials' && count($m[0]['screens'])===8);
+$m=mm_register_module([]); t('module reg', $m[0]['slug']==='materials' && count($m[0]['screens'])===9);
 foreach($m[0]['screens'] as $s){ t('callable '.$s['slug'], is_callable($s['callback'])); }
 
 // екрани с празни и със запълнени данни
@@ -89,6 +89,7 @@ $o=render('mm_screen_move'); t('move form', strpos($o,'name="variant_id"')!==fal
 $o=render('mm_screen_count'); t('count form', strpos($o,'name="actual[5]"')!==false);
 $o=render('mm_screen_value'); t('value screen', strpos($o,'Пари в материали')!==false);
 $wpdb->rows=[]; $o=render('mm_screen_history'); t('history empty', strpos($o,'Още няма движения')!==false);
+$wpdb->rows=[$row]; $o=render('mm_screen_print'); t('print form', strpos($o,'name="price"')!==false && strpos($o,'name="sizes[]"')!==false && substr_count($o,'name="sizes[]"')===6 && strpos($o,'29×39')!==false); $wpdb->rows=[];
 $o=render('mm_screen_suppliers'); t('suppliers screen', strpos($o,'Нов доставчик')!==false);
 $o=render('mm_screen_categories'); t('categories screen', strpos($o,'Нова категория')!==false);
 $m=(object)['id'=>3,'kind'=>'service','name'=>'DTF печат','sku_base'=>'ПЕЧ-0001','photo_id'=>0,'category_id'=>1,'supplier_id'=>1,'base_unit'=>'см²','purchase_unit'=>'м²','purchase_size'=>'10000','vat_rate'=>'20','price_with_vat'=>1,'price_net'=>'15.8333','price_vat'=>'3.1667','price_gross'=>'19','supplier_sku'=>'','note'=>'','active'=>1];

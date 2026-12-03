@@ -190,14 +190,18 @@ function mm_unique_code( $name, array $taken ) {
 }
 
 /** Стандартни размери за печат по площ (см). */
-function mm_standard_sizes() {
-	return array(
+function mm_standard_sizes( $with_gang = false ) {
+	$s = array(
 		array( 'label' => '10×10 см', 'w' => 10.0, 'h' => 10.0 ),
 		array( 'label' => 'A6', 'w' => 10.5, 'h' => 14.8 ),
 		array( 'label' => 'A5', 'w' => 14.8, 'h' => 21.0 ),
 		array( 'label' => 'A4', 'w' => 21.0, 'h' => 29.7 ),
 		array( 'label' => 'A3+', 'w' => 32.9, 'h' => 48.3 ),
 	);
+	if ( $with_gang ) {
+		$s[] = array( 'label' => '29×39 см', 'w' => 29.0, 'h' => 39.0 );
+	}
+	return $s;
 }
 
 /**

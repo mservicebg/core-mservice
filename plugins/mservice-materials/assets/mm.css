@@ -23,3 +23,4 @@ tr.mm-low td{background:var(--err-bg)}
 /* Връзките да се четат и в тъмна тема */
 .mm-table a,.mm-act a,.mfd-alert a,.mm-form a,.mm-hint a,.mfd-details a{color:var(--acc)}
 .mm-table a:visited,.mm-act a:visited{color:var(--acc)}
+.mm-sizes{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}.mm-sizes legend{padding:0 6px;color:var(--mute);font-size:13px}

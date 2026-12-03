@@ -6,7 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-foreach ( array( 'save_material', 'add_variants', 'save_variants', 'move', 'count', 'save_supplier', 'save_category', 'seed' ) as $mm_a ) {
+foreach ( array( 'save_material', 'save_print', 'add_variants', 'save_variants', 'move', 'count', 'save_supplier', 'save_category', 'seed' ) as $mm_a ) {
 	add_action( 'admin_post_mm_' . $mm_a, 'mm_handle_' . $mm_a );
 }
 unset( $mm_a );
@@ -373,6 +373,7 @@ function mm_handle_seed() {
 		array( 'ЧАШ', 'Чаша за сублимация (пример)', 'бр', 'кашон', 36, 54.00, array(), 12 ),
 		array( 'ПЕЧ', 'DTF печат (пример)', 'см²', 'м²', 10000, 19.00, array(), 0, 'service' ),
 		array( 'ПЕЧ', 'UV DTF печат (пример)', 'см²', 'м²', 10000, 50.00, array(), 0, 'service' ),
+		array( 'ПЕЧ', 'Сублимационен печат (пример)', 'см²', 'м²', 10000, 13.00, array(), 0, 'service' ),
 	);
 	foreach ( $samples as $s ) {
 		if ( isset( $s[8] ) && 'service' === $s[8] && 'см²' === $s[2] ) {
@@ -389,4 +390,71 @@ function mm_handle_seed() {
 		unset( $id );
 	}
 	mm_back( 'list', 'seeded' );
+}
+
+/** Категория „Печат“: взима се съществуваща или се създава с автоматичен код. */
+function mm_print_category_id() {
+	global $wpdb;
+	$ct = mm_table( 'categories' );
+	$id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $ct WHERE name=%s LIMIT 1", 'Печат' ) );
+	if ( $id ) {
+		return $id;
+	}
+	$taken = (array) $wpdb->get_col( "SELECT code FROM $ct" );
+	$wpdb->insert( $ct, array( 'name' => 'Печат', 'code' => mm_unique_code( 'Печат', $taken ) ) );
+	return (int) $wpdb->insert_id;
+}
+
+/** Печатен материал: цена на м² и избрани размери. */
+function mm_handle_save_print() {
+	global $wpdb;
+	mm_guard( 'mm_save_print', 'manage_options', 'print' );
+	$name  = mm_post_text( 'name' );
+	$sup   = (int) mm_post( 'supplier_id', 0 );
+	$price = mm_parse_decimal( mm_post( 'price' ) );
+	$rate  = mm_parse_decimal( mm_post( 'vat_rate', '20' ) );
+	$with  = '1' === (string) mm_post( 'price_with_vat', '1' ) ? 1 : 0;
+	if ( '' === $name ) {
+		mm_back( 'print', 'e_name' );
+	}
+	if ( ! $sup || ! (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . mm_table( 'suppliers' ) . ' WHERE id=%d', $sup ) ) ) {
+		mm_back( 'print', 'e_sup' );
+	}
+	if ( null === $price || $price < 0 ) {
+		mm_back( 'print', 'e_price' );
+	}
+	if ( null === $rate || ! in_array( (int) $rate, array( 0, 20 ), true ) ) {
+		mm_back( 'print', 'e_vat' );
+	}
+	$labels = array();
+	$std    = mm_standard_sizes( true );
+	foreach ( (array) mm_post( 'sizes', array() ) as $i ) {
+		if ( is_scalar( $i ) && isset( $std[ (int) $i ] ) ) {
+			$labels[] = $std[ (int) $i ];
+		}
+	}
+	$labels = array_merge( $labels, mm_parse_variant_lines( mm_post( 'custom_sizes' ), true ) );
+	if ( ! $labels ) {
+		mm_back( 'print', 'e_none' );
+	}
+	$p = mm_prices( $price, $with, $rate );
+	$id = mm_create_material( array(
+		'category_id'    => mm_print_category_id(),
+		'supplier_id'    => $sup,
+		'name'           => $name,
+		'kind'           => 'service',
+		'base_unit'      => 'см²',
+		'purchase_unit'  => 'м²',
+		'purchase_size'  => mm_dec( 10000 ),
+		'vat_rate'       => mm_dec( $rate, 2 ),
+		'price_with_vat' => $with,
+		'price_net'      => mm_dec( $p['net'] ),
+		'price_vat'      => mm_dec( $p['vat'] ),
+		'price_gross'    => mm_dec( $p['gross'] ),
+		'photo_id'       => 0,
+	), $labels, 0.0 );
+	if ( is_wp_error( $id ) ) {
+		mm_back( 'print', 'e_db' );
+	}
+	mm_back( 'edit', 'saved', array( 'mm_id' => $id ) );
 }
