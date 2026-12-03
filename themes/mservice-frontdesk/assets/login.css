@@ -1,0 +1,5 @@
+body.login{background:#f5f6f8}
+.login h1 a{background-image:none!important;width:auto;height:auto;font-size:22px;font-weight:700;text-indent:0;color:#1a1d23;line-height:1.3}
+.login form{border-radius:12px;border:1px solid #e1e4e9;box-shadow:none}
+.wp-core-ui .button-primary{background:#2457d6;border-color:#2457d6}
+@media (prefers-color-scheme:dark){body.login{background:#12141a}.login h1 a,.login #backtoblog a,.login #nav a{color:#e8eaee!important}}
