@@ -12,6 +12,7 @@ function wp_nonce_field($a){echo '<input type="hidden" name="_wpnonce" value="n"
 function selected($a,$b,$e=true){return (string)$a===(string)$b?' selected':'';} function checked($a,$b,$e=true){return (string)$a===(string)$b?' checked':'';}
 function current_user_can($c){return true;} function is_user_logged_in(){return true;} function get_current_user_id(){return 1;}
 function current_time($t){return '2026-12-03 12:00:00';} function wp_get_attachment_image_url($id,$s){return $id?'https://x/i.jpg':false;}
+function wp_parse_url($u,$c=-1){return parse_url($u,$c);} function wp_create_nonce($a){return 'nonce123';}
 function wp_json_encode($d,$f=0){return json_encode($d,$f);} function get_query_var($k){return 'x';}
 $OPT=[];function get_option($k,$d=null){global $OPT;return $OPT[$k]??$d;} function update_option($k,$v,$a=null){global $OPT;$OPT[$k]=$v;return true;}
 function wp_safe_redirect($u){global $redir;$redir=$u;throw new RuntimeException('REDIRECT');}
@@ -87,4 +88,13 @@ $n0=count(ml_templates());call('ml_handle_add_preset');call('ml_handle_add_prese
 ob_start();ml_screen_printer();$h=ob_get_clean(); t('printer screen',strpos($h,'ml-pform')!==false&&strpos($h,'QZ Tray')!==false&&strpos($h,'ml_save_printer')!==false);
 ob_start();ml_footer_data();$f=ob_get_clean(); t('footer has printer json',strpos($f,'id="ml-printer"')!==false);
 $m=ml_register_module([]); t('labels screens',count($m[0]['screens'])===2);
+
+// подписване за QZ Tray
+$k=ml_qz_keys(); t('qz keys created',is_array($k)&&strpos($k['cert'],'BEGIN CERTIFICATE')!==false&&strpos($k['key'],'PRIVATE KEY')!==false);
+$k2=ml_qz_keys(); t('qz keys stable',$k2['cert']===$k['cert']);
+$sig=ml_qz_sign_data('hello'); t('qz sign verifies',$sig&&openssl_verify('hello',base64_decode($sig),openssl_pkey_get_public($k['cert']),OPENSSL_ALGO_SHA512)===1);
+t('qz sign rejects tamper',openssl_verify('hellx',base64_decode($sig),openssl_pkey_get_public($k['cert']),OPENSSL_ALGO_SHA512)===0);
+$info=openssl_x509_parse($k['cert']); t('cert CN is host',$info['subject']['CN']==='x'&&$info['validTo_time_t']>time()+86400*3000);
+$_POST=['mode'=>'qz','lang'=>'epl'];call('ml_handle_save_printer');
+ob_start();ml_footer_data();$f=ob_get_clean(); t('footer has sign urls',strpos($f,'ml_qz_sign')!==false&&strpos($f,'nonce123')!==false);
 echo "ok=$ok bad=$bad\n";

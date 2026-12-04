@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Labels
  * Description: Етикети за Mservice Frontdesk: шаблони (размер, QR или баркод, полета) и общ прозорец за печат. Другите модули добавят бутон „Етикет“ през ml_button().
- * Version: 0.2.4
+ * Version: 0.2.5
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ML_VERSION', '0.2.4' );
+define( 'ML_VERSION', '0.2.5' );
 define( 'ML_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ML_URI', plugin_dir_url( __FILE__ ) );
 
@@ -23,6 +23,8 @@ add_action( 'admin_post_ml_save', 'ml_handle_save' );
 add_action( 'admin_post_ml_delete', 'ml_handle_delete' );
 add_action( 'admin_post_ml_save_printer', 'ml_handle_save_printer' );
 add_action( 'admin_post_ml_add_preset', 'ml_handle_add_preset' );
+add_action( 'admin_post_ml_qz_cert', 'ml_handle_qz_cert' );
+add_action( 'admin_post_ml_qz_sign', 'ml_handle_qz_sign' );
 
 function ml_url( $screen = 'templates', array $args = array() ) {
 	$base = function_exists( 'mfd_url' ) ? mfd_url( 'labels', $screen ) : home_url( '/app/labels/' . $screen . '/' );
@@ -172,7 +174,18 @@ function ml_footer_data() {
 	if ( ! ml_in_app() ) {
 		return;
 	}
-	echo '<script type="application/json" id="ml-printer">' . wp_json_encode( ml_printer(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . '</script>';
+	$pcfg = ml_printer();
+	if ( 'qz' === $pcfg['mode'] || ml_is_printer_screen() ) {
+		$keys = ml_qz_keys();
+		if ( $keys ) {
+			$pcfg['sign'] = array(
+				'cert'  => admin_url( 'admin-post.php?action=ml_qz_cert' ),
+				'url'   => admin_url( 'admin-post.php?action=ml_qz_sign' ),
+				'nonce' => wp_create_nonce( 'ml_qz_sign' ),
+			);
+		}
+	}
+	echo '<script type="application/json" id="ml-printer">' . wp_json_encode( $pcfg, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . '</script>';
 	echo '<script type="application/json" id="ml-templates">' . wp_json_encode( ml_templates(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . '</script>';
 }
 
@@ -292,6 +305,7 @@ function ml_screen_printer() {
 	echo '<li>Избери принтера, пусни „Тестов етикет“. Ако е отпечатан с обърнати цветове — включи „Обърни цветовете“. Ако излязат безсмислени символи — смени езика (EPL2 ↔ ZPL).</li>';
 	echo '<li>Калибрирай принтера за етикетите веднъж (Zebra Setup Utilities → Calibrate, или задръж Feed при включване), за да знае размера и процепа.</li>';
 	echo '</ol></details>';
+	echo '<p class="mm-hint">Заявките към QZ Tray са подписани със сертификата на този сайт, затова „Remember this decision“ работи: при първия печат маркирай го и натисни Allow.</p>';
 	echo '<form method="post" id="ml-pform" class="mm-form" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="ml_save_printer">';
 	wp_nonce_field( 'ml_save_printer' );
 	echo '<div class="mm-grid">';
@@ -347,5 +361,89 @@ function ml_handle_add_preset() {
 	}
 	update_option( 'ml_templates', array_values( $all ), false );
 	wp_safe_redirect( ml_url( 'printer', array( 'ml_ok' => 'preset' ) ) );
+	exit;
+}
+
+
+/**
+ * Подписване на заявките към QZ Tray: плъгинът има собствен ключ и самоподписан сертификат (създават се при първо ползване).
+ * Със сертификат QZ Tray позволява „Remember this decision“. Ключът остава само в базата и се ползва само от администратор.
+ */
+function ml_qz_keys() {
+	$k = get_option( 'ml_qz', null );
+	if ( is_array( $k ) && ! empty( $k['key'] ) && ! empty( $k['cert'] ) ) {
+		return $k;
+	}
+	if ( ! function_exists( 'openssl_pkey_new' ) ) {
+		return null;
+	}
+	$host = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+	$res  = openssl_pkey_new( array( 'private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA ) );
+	if ( ! $res ) {
+		return null;
+	}
+	$csr = openssl_csr_new( array( 'commonName' => '' !== $host ? $host : 'mservice-core', 'organizationName' => 'Mservice' ), $res, array( 'digest_alg' => 'sha256' ) );
+	if ( ! $csr ) {
+		return null;
+	}
+	$x509 = openssl_csr_sign( $csr, null, $res, 3650, array( 'digest_alg' => 'sha256' ) );
+	if ( ! $x509 ) {
+		return null;
+	}
+	$key  = '';
+	$cert = '';
+	if ( ! openssl_pkey_export( $res, $key ) || ! openssl_x509_export( $x509, $cert ) ) {
+		return null;
+	}
+	$k = array( 'key' => $key, 'cert' => $cert );
+	update_option( 'ml_qz', $k, false );
+	return $k;
+}
+
+function ml_qz_sign_data( $data ) {
+	$k = ml_qz_keys();
+	if ( ! $k ) {
+		return null;
+	}
+	$sig = '';
+	if ( ! openssl_sign( (string) $data, $sig, $k['key'], OPENSSL_ALGO_SHA512 ) ) {
+		return null;
+	}
+	return base64_encode( $sig );
+}
+
+function ml_handle_qz_cert() {
+	if ( ! is_user_logged_in() || ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Нямате право.', '', array( 'response' => 403 ) );
+	}
+	$k = ml_qz_keys();
+	if ( ! $k ) {
+		status_header( 500 );
+		exit;
+	}
+	nocache_headers();
+	header( 'Content-Type: text/plain; charset=utf-8' );
+	echo $k['cert']; // phpcs:ignore WordPress.Security.EscapeOutput
+	exit;
+}
+
+function ml_handle_qz_sign() {
+	if ( ! is_user_logged_in() || ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Нямате право.', '', array( 'response' => 403 ) );
+	}
+	check_admin_referer( 'ml_qz_sign' );
+	$data = isset( $_POST['request'] ) && is_string( $_POST['request'] ) ? wp_unslash( $_POST['request'] ) : '';
+	if ( '' === $data || strlen( $data ) > 200000 ) {
+		status_header( 400 );
+		exit;
+	}
+	$sig = ml_qz_sign_data( $data );
+	if ( null === $sig ) {
+		status_header( 500 );
+		exit;
+	}
+	nocache_headers();
+	header( 'Content-Type: text/plain; charset=utf-8' );
+	echo $sig; // phpcs:ignore WordPress.Security.EscapeOutput
 	exit;
 }

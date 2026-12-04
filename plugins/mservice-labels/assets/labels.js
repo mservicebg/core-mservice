@@ -187,9 +187,24 @@
 	function qzConnect() {
 		if (!window.qz) { return Promise.reject(new Error('Не е заредена библиотеката на QZ Tray (липсва интернет или е блокирана).')); }
 		if (!qzReady) {
-			qz.security.setCertificatePromise(function (resolve) { resolve(); });
-			qz.security.setSignatureAlgorithm('SHA512');
-			qz.security.setSignaturePromise(function () { return function (resolve) { resolve(); }; });
+			var sg = printerCfg().sign;
+			if (sg && window.fetch) {
+				// Подписани заявки: QZ Tray вижда сертификата на сайта и позволява „Remember this decision“.
+				qz.security.setCertificatePromise(function (resolve, reject) {
+					fetch(sg.cert, { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.text() : Promise.reject(new Error('cert')); }).then(resolve, reject);
+				});
+				qz.security.setSignatureAlgorithm('SHA512');
+				qz.security.setSignaturePromise(function (toSign) {
+					return function (resolve, reject) {
+						fetch(sg.url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'request=' + encodeURIComponent(toSign) + '&_wpnonce=' + encodeURIComponent(sg.nonce) })
+							.then(function (r) { return r.ok ? r.text() : Promise.reject(new Error('sign')); }).then(resolve, reject);
+					};
+				});
+			} else {
+				qz.security.setCertificatePromise(function (resolve) { resolve(); });
+				qz.security.setSignatureAlgorithm('SHA512');
+				qz.security.setSignaturePromise(function () { return function (resolve) { resolve(); }; });
+			}
 		}
 		if (qz.websocket.isActive()) { return Promise.resolve(); }
 		return qz.websocket.connect({ retries: 1, delay: 1 }).then(function () { qzReady = true; }, function () {
