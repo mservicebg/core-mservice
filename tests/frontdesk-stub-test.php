@@ -20,6 +20,8 @@ require ''.__DIR__.'/../themes/mservice-frontdesk/inc/security.php';
 require ''.__DIR__.'/../themes/mservice-frontdesk/inc/modules.php';
 require ''.__DIR__.'/../themes/mservice-frontdesk/inc/router.php';
 require ''.__DIR__.'/../themes/mservice-frontdesk/inc/render.php';
+if(!function_exists('get_template_directory_uri')){function get_template_directory_uri(){return 'https://x/t';}} if(!function_exists('trailingslashit')){function trailingslashit($s){return rtrim($s,'/').'/';}}
+require ''.__DIR__.'/../themes/mservice-frontdesk/inc/pwa.php';
 $ok=0;$bad=0; function t($n,$c){global $ok,$bad; if($c){$ok++;}else{$bad++;echo "FAIL: $n\n";}}
 function disp(){ ob_start(); try{ mfd_dispatch(); }catch(Exception $e){ ob_end_clean(); return 'EXC:'.$e->getMessage(); } return ob_get_clean(); }
 

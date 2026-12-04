@@ -48,3 +48,6 @@ a.mfd-card:hover{border-color:var(--acc)}
 .mfd-content a:not(.mfd-btn):visited{color:var(--acc)}
 .mfd-content a.mfd-card,.mfd-content a.mfd-card:visited{color:var(--ink)}
 .mfd-alert a{color:inherit;text-decoration:underline}
+
+.mfd-install{margin:10px 10px 0;width:calc(100% - 20px)}.mfd-install[hidden]{display:none}
+.mfd-content{padding-bottom:calc(16px + env(safe-area-inset-bottom))}

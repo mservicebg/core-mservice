@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MFD_VERSION', '0.1.2' );
+define( 'MFD_VERSION', '0.2.0' );
 define( 'MFD_DIR', get_template_directory() );
 define( 'MFD_URI', get_template_directory_uri() );
 
@@ -17,6 +17,7 @@ require_once MFD_DIR . '/inc/security.php';
 require_once MFD_DIR . '/inc/modules.php';
 require_once MFD_DIR . '/inc/router.php';
 require_once MFD_DIR . '/inc/render.php';
+require_once MFD_DIR . '/inc/pwa.php';
 
 add_action( 'after_setup_theme', 'mfd_setup' );
 add_action( 'after_switch_theme', 'mfd_on_activate' );
@@ -56,4 +57,5 @@ function mfd_on_activate() {
 function mfd_enqueue() {
 	wp_enqueue_style( 'mfd-app', MFD_URI . '/assets/app.css', array(), MFD_VERSION );
 	wp_enqueue_script( 'mfd-app', MFD_URI . '/assets/app.js', array(), MFD_VERSION, true );
+	wp_add_inline_script( 'mfd-app', 'window.MFD_PWA=' . wp_json_encode( array( 'sw' => home_url( '/mfd-sw.js' ), 'scope' => home_url( '/' ) ) ) . ';', 'before' );
 }

@@ -82,7 +82,8 @@ function mfd_shell( $title, $content, array $modules, $active ) {
 <html <?php language_attributes(); ?>>
 <head>
 <meta charset="<?php bloginfo( 'charset' ); ?>">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<?php mfd_pwa_head(); ?>
 <?php wp_head(); ?>
 </head>
 <body class="mfd-body">
@@ -112,6 +113,7 @@ function mfd_shell( $title, $content, array $modules, $active ) {
 			<a href="<?php echo esc_url( wp_logout_url( home_url( '/' ) ) ); ?>"><i>⎋</i>Изход</a>
 		</nav>
 		<div class="mfd-user"><?php echo esc_html( $user->display_name ); ?></div>
+		<button type="button" class="mfd-btn mm-alt mfd-install" id="mfd-install" hidden>Инсталирай приложението</button>
 	</aside>
 	<div class="mfd-main">
 		<header class="mfd-top">
