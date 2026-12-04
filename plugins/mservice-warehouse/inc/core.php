@@ -108,6 +108,15 @@ function wh_path_text( $id, $all = null ) {
 	}, wh_path( $id, $all ) ) );
 }
 
+/** Път само на родителите (без самата локация): за етикета, където името вече е заглавие. */
+function wh_parent_path_text( $id, $all = null ) {
+	$path = wh_path( $id, $all );
+	array_pop( $path );
+	return implode( ' › ', array_map( function ( $r ) {
+		return $r->name;
+	}, $path ) );
+}
+
 /** Всички наследници на локация (за да не се премества в собствен клон). */
 function wh_descendants( $id, $all = null ) {
 	$all = null === $all ? wh_locations_all() : $all;

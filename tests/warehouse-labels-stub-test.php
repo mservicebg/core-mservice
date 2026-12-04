@@ -111,4 +111,5 @@ $_POST=['parent_id'=>'999','prefix'=>'А','start'=>'1','count'=>'2'];$u=call('wh
 $_POST=['parent_id'=>'0','prefix'=>'Р','start'=>'1','count'=>'2','kind'=>'rack'];call('wh_handle_bulk_locations'); t('bulk at top level',isset(array_column(array_map(function($r){return (array)$r;},wh_locations_all(true)),'name','id')[7])||count(wh_locations_all(true))>=9);
 $_GET=['wh'=>'2','wh_ok'=>'bulk','wh_n'=>'3','wh_s'=>'1'];ob_start();wh_screen_browse();$h=ob_get_clean(); t('browse shows bulk form+notice',strpos($h,'Добави няколко наведнъж')!==false&&strpos($h,'Добавени: 3. Пропуснати (вече съществуват): 1.')!==false&&strpos($h,'name="prefix"')!==false&&strpos($h,'value="Стелаж 1"')!==false);
 $_GET=[];
+t('label text = parents only',wh_parent_path_text(3)==='Гараж › Стелаж 1'&&wh_parent_path_text(1)==='');
 echo "ok=$ok bad=$bad\n";

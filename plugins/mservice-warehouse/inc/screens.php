@@ -61,7 +61,7 @@ function wh_label_button( $r, $all ) {
 		array(
 			'title' => $r->name,
 			'sub'   => isset( $kinds[ $r->kind ] ) ? $kinds[ $r->kind ] : '',
-			'text'  => wh_path_text( $r->id, $all ),
+			'text'  => wh_parent_path_text( $r->id, $all ),
 			'code'  => wh_url( 'browse', array( 'wh' => (int) $r->id ) ),
 		)
 	);
