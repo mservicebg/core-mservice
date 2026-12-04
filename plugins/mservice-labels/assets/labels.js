@@ -158,7 +158,11 @@
 				if (v) { bytes[y * rb + (x >> 3)] |= (0x80 >> (x & 7)); }
 			}
 		}
-		return { w: W, h: H, rowBytes: rb, bytes: bytes };
+		// Празните редове най-отдолу не се пращат: така картинката никога не стига до края на етикета и не прелива към следващия.
+		var last = H - 1;
+		while (last > 0) { var any = false, q; for (q = 0; q < rb; q++) { if (bytes[last * rb + q]) { any = true; break; } } if (any) { break; } last--; }
+		var keep = Math.min(H, last + 1);
+		return { w: W, h: keep, rowBytes: rb, bytes: bytes.subarray(0, keep * rb), fullH: H };
 	}
 	function strBytes(s) { var a = [], i; for (i = 0; i < s.length; i++) { a.push(s.charCodeAt(i) & 255); } return a; }
 	function toB64(arr) { var s = '', i, ch = 0x8000; for (i = 0; i < arr.length; i += ch) { s += String.fromCharCode.apply(null, arr.subarray ? arr.subarray(i, i + ch) : arr.slice(i, i + ch)); } return btoa(s); }
@@ -168,12 +172,12 @@
 		if (cfg.lang === 'zpl') {
 			var hex = '', hx = '0123456789ABCDEF', b, total = img.bytes.length, bytes = img.bytes;
 			for (i = 0; i < total; i++) { b = cfg.invert ? (bytes[i] ^ 255) : bytes[i]; hex += hx.charAt(b >> 4) + hx.charAt(b & 15); }
-			return strBytes('~SD' + (cfg.dark * 2) + '\n^XA^PW' + img.w + (cfg.qmode === 'none' ? '' : '^LL' + (img.h + (cfg.ly | 0))) + '^LH0,0^PR' + cfg.speed + '^PON^FO0,0^GFA,' + total + ',' + total + ',' + img.rowBytes + ',' + hex + '^FS^PQ' + n + ',0,1,N^XZ\n');
+			return strBytes('~SD' + (cfg.dark * 2) + '\n^XA^PW' + img.w + (cfg.qmode === 'none' ? '' : '^LL' + (img.fullH + (cfg.ly | 0))) + '^LH0,0^PR' + cfg.speed + '^PON^FO0,0^GFA,' + total + ',' + total + ',' + img.rowBytes + ',' + hex + '^FS^PQ' + n + ',0,1,N^XZ\n');
 		}
 		// EPL2: в GW бит 0 = черна точка, затова обръщаме; „Обърни цветовете“ връща обратно.
 		var data = new Uint8Array(img.bytes.length);
 		for (i = 0; i < data.length; i++) { data[i] = cfg.invert ? img.bytes[i] : (img.bytes[i] ^ 255); }
-		var gapDots = mmPx(cfg.gap, cfg.dpi), head = 'N\nq' + img.w + (cfg.qmode === 'none' ? '' : '\nQ' + (img.h + (cfg.ly | 0)) + ',' + (cfg.qmode === 'cont' ? 0 : gapDots)) + '\nD' + cfg.dark + '\nS' + cfg.speed + '\nGW0,0,' + img.rowBytes + ',' + img.h + ',';
+		var gapDots = mmPx(cfg.gap, cfg.dpi), head = 'N\nq' + img.w + (cfg.qmode === 'none' ? '' : '\nQ' + (img.fullH + (cfg.ly | 0)) + ',' + (cfg.qmode === 'cont' ? 0 : gapDots)) + '\nD' + cfg.dark + '\nS' + cfg.speed + '\nGW0,0,' + img.rowBytes + ',' + img.h + ',';
 		out = strBytes('\n' + head);
 		for (i = 0; i < data.length; i++) { out.push(data[i]); }
 		strBytes('\nP' + n + '\n').forEach(function (c) { out.push(c); });
