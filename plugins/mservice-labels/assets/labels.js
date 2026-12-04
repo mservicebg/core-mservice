@@ -51,7 +51,7 @@
 			(t.text && d.text ? '<div class="ml-text">' + esc(d.text) + '</div>' : '');
 		var base = '<div class="ml-lbl%S%" style="width:' + w + 'mm;height:' + h + 'mm">';
 		if (kind === 'none') { return base.replace('%S%', ' ml-col') + txt + '</div>'; }
-		if (t.layout === 'row' || kind === 'qr' && t.layout !== 'col') {
+		if (t.layout === 'row' || kind === 'qr') {
 			var side = Math.min(h - 3, w * 0.5), c = kind === 'qr' ? qrSvg(d.code) : barcodeSvg(d.code);
 			if (kind === 'bar') { return base.replace('%S%', ' ml-col') + '<div class="ml-txt">' + txt + '</div><div class="ml-bar" style="height:' + Math.max(6, Math.round(h * 0.38)) + 'mm">' + c.svg + '</div></div>'; }
 			return base.replace('%S%', ' ml-row') + '<div class="ml-txt">' + txt + '</div><div class="ml-qr" style="width:' + side + 'mm;height:' + side + 'mm">' + c.svg + '</div></div>';
@@ -93,7 +93,7 @@
 		return lines;
 	}
 	function drawText(ctx, d, t, box, dpi) {
-		var parts = [], fs = Math.round(mmPx(t.title_mm, dpi) * 0.9), minFs = mmPx(2.2, dpi), lines, total, ratio;
+		var parts = [], fs = Math.round(mmPx(t.title_mm, dpi) * 0.9), minFs = mmPx(2.0, dpi), lines, total, ratio;
 		for (; fs >= minFs; fs -= 1) {
 			parts = [];
 			ctx.font = 'bold ' + fs + 'px Arial, Helvetica, sans-serif';
@@ -107,7 +107,7 @@
 			total = 0; parts.forEach(function (p) { total += p.lines.length * p.lh; });
 			if (total <= box.h) { break; }
 		}
-		var y = box.y;
+		var y = box.y + (box.vc ? Math.max(0, Math.round((box.h - total) / 2)) : 0);
 		ctx.textBaseline = 'top'; ctx.fillStyle = '#000';
 		parts.forEach(function (p) { ctx.font = p.font; p.lines.forEach(function (ln) { if (y + p.lh <= box.y + box.h + 2) { ctx.fillText(ln, box.x, y); } y += p.lh; }); });
 	}
@@ -137,9 +137,9 @@
 			tb.h = H - 3 * m - bh;
 			drawBar(ctx, d.code, { x: m, y: H - m - bh, w: W - 2 * m, h: bh });
 		} else if (kind === 'qr') {
-			if (t.layout === 'row') {
-				var side = Math.min(H - 2 * m, Math.round(W * 0.45));
-				tb.w = W - side - 3 * m;
+			if (true) {
+				var side = Math.min(H - 2 * m, Math.round(W * 0.42));
+				tb.w = W - side - 2 * m - 8; tb.vc = true;
 				drawQr(ctx, d.code, { x: W - m - side, y: Math.round((H - side) / 2), w: side, h: side });
 			} else {
 				var s2 = Math.min(Math.round(H * 0.45), W - 2 * m);
@@ -168,12 +168,12 @@
 		if (cfg.lang === 'zpl') {
 			var hex = '', hx = '0123456789ABCDEF', b, total = img.bytes.length, bytes = img.bytes;
 			for (i = 0; i < total; i++) { b = cfg.invert ? (bytes[i] ^ 255) : bytes[i]; hex += hx.charAt(b >> 4) + hx.charAt(b & 15); }
-			return strBytes('~SD' + (cfg.dark * 2) + '\n^XA^PW' + img.w + '^LL' + (img.h + (cfg.ly | 0)) + '^LH0,0^PR' + cfg.speed + '^PON^FO0,0^GFA,' + total + ',' + total + ',' + img.rowBytes + ',' + hex + '^FS^PQ' + n + ',0,1,N^XZ\n');
+			return strBytes('~SD' + (cfg.dark * 2) + '\n^XA^PW' + img.w + (cfg.qmode === 'none' ? '' : '^LL' + (img.h + (cfg.ly | 0))) + '^LH0,0^PR' + cfg.speed + '^PON^FO0,0^GFA,' + total + ',' + total + ',' + img.rowBytes + ',' + hex + '^FS^PQ' + n + ',0,1,N^XZ\n');
 		}
 		// EPL2: в GW бит 0 = черна точка, затова обръщаме; „Обърни цветовете“ връща обратно.
 		var data = new Uint8Array(img.bytes.length);
 		for (i = 0; i < data.length; i++) { data[i] = cfg.invert ? img.bytes[i] : (img.bytes[i] ^ 255); }
-		var gapDots = mmPx(cfg.gap, cfg.dpi), head = 'N\nq' + img.w + '\nQ' + (img.h + (cfg.ly | 0)) + ',' + gapDots + '\nD' + cfg.dark + '\nS' + cfg.speed + '\nGW0,0,' + img.rowBytes + ',' + img.h + ',';
+		var gapDots = mmPx(cfg.gap, cfg.dpi), head = 'N\nq' + img.w + (cfg.qmode === 'none' ? '' : '\nQ' + (img.h + (cfg.ly | 0)) + ',' + (cfg.qmode === 'cont' ? 0 : gapDots)) + '\nD' + cfg.dark + '\nS' + cfg.speed + '\nGW0,0,' + img.rowBytes + ',' + img.h + ',';
 		out = strBytes('\n' + head);
 		for (i = 0; i < data.length; i++) { out.push(data[i]); }
 		strBytes('\nP' + n + '\n').forEach(function (c) { out.push(c); });
@@ -260,7 +260,7 @@
 		var g = function (n) { return f.elements[n]; }, c = printerCfg();
 		['mode', 'lang', 'printer'].forEach(function (k) { c[k] = g(k).value; });
 		['dpi', 'dark', 'speed', 'ox', 'oy'].forEach(function (k) { c[k] = parseInt(g(k).value, 10) || 0; });
-		c.gap = parseFloat(g('gap').value) || 0; c.margin = parseFloat(g('margin').value) || 3; c.ly = parseInt(g('ly').value, 10) || 0; c.invert = g('invert').checked ? 1 : 0;
+		c.gap = parseFloat(g('gap').value) || 0; c.margin = parseFloat(g('margin').value) || 3; c.ly = parseInt(g('ly').value, 10) || 0; c.qmode = g('qmode').value; c.invert = g('invert').checked ? 1 : 0;
 		return c;
 	}
 	var pf = document.getElementById('ml-pform');

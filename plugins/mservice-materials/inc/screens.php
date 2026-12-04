@@ -133,7 +133,7 @@ function mm_render_list( $kind ) {
 			echo '<a href="' . esc_url( mm_url( 'move', array( 'mm_variant' => $r->id ) ) ) . '">Движение</a> ';
 		}
 		if ( $admin && ! $svc && function_exists( 'ml_button' ) ) {
-			echo ml_button( array( 'title' => $r->mname, 'sub' => $r->label, 'text' => $r->sku, 'code' => 'MM' . str_pad( (string) (int) $r->id, 6, '0', STR_PAD_LEFT ) ) ) . ' ';
+			echo ml_button( array( 'title' => $r->mname, 'sub' => $r->label, 'text' => '', 'code' => 'MM' . str_pad( (string) (int) $r->id, 6, '0', STR_PAD_LEFT ) ) ) . ' ';
 		}
 		if ( ! $svc ) {
 			echo '<a href="' . esc_url( mm_url( 'history', array( 'mm_variant' => $r->id ) ) ) . '">История</a>';

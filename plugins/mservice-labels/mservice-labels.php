@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Labels
  * Description: Етикети за Mservice Frontdesk: шаблони (размер, QR или баркод, полета) и общ прозорец за печат. Другите модули добавят бутон „Етикет“ през ml_button().
- * Version: 0.2.1
+ * Version: 0.2.2
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ML_VERSION', '0.2.1' );
+define( 'ML_VERSION', '0.2.2' );
 define( 'ML_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ML_URI', plugin_dir_url( __FILE__ ) );
 
@@ -111,7 +111,7 @@ function ml_in_app() {
 }
 
 function ml_printer_defaults() {
-	return array( 'mode' => 'browser', 'lang' => 'epl', 'printer' => '', 'dpi' => 203, 'dark' => 8, 'speed' => 2, 'gap' => 3.0, 'invert' => 0, 'ox' => 0, 'oy' => 0, 'margin' => 3.0, 'ly' => 0 );
+	return array( 'mode' => 'browser', 'lang' => 'epl', 'printer' => '', 'dpi' => 203, 'dark' => 8, 'speed' => 2, 'gap' => 3.0, 'invert' => 0, 'ox' => 0, 'oy' => 0, 'margin' => 3.0, 'ly' => 0, 'qmode' => 'q' );
 }
 
 function ml_clean_printer( array $in ) {
@@ -132,6 +132,7 @@ function ml_clean_printer( array $in ) {
 		'oy'      => min( 100, max( -100, (int) $g( 'oy' ) ) ),
 		'margin'  => min( 8, max( 0.5, round( (float) str_replace( ',', '.', $g( 'margin' ) ), 1 ) ) ),
 		'ly'      => min( 60, max( -60, (int) $g( 'ly' ) ) ),
+		'qmode'   => in_array( $g( 'qmode' ), array( 'q', 'none', 'cont' ), true ) ? $g( 'qmode' ) : 'q',
 	);
 }
 
@@ -304,6 +305,7 @@ function ml_screen_printer() {
 	echo '<label>Отместване X (точки)<input class="mfd-field" name="ox" type="number" min="-100" max="100" value="' . esc_attr( $pr['ox'] ) . '"></label>';
 	echo '<label>Отместване Y (точки)<input class="mfd-field" name="oy" type="number" min="-100" max="100" value="' . esc_attr( $pr['oy'] ) . '"></label>';
 	echo '<label>Поле от ръба (мм)<input class="mfd-field" name="margin" type="number" min="0.5" max="8" step="0.5" value="' . esc_attr( $pr['margin'] ) . '"></label>';
+	echo '<label>Дължина на етикета към принтера<select class="mfd-field" name="qmode"><option value="q"' . selected( $pr['qmode'], 'q', false ) . '>Размер + процеп (стандарт)</option><option value="none"' . selected( $pr['qmode'], 'none', false ) . '>Не пращай — ползвай калибрацията на принтера</option><option value="cont"' . selected( $pr['qmode'], 'cont', false ) . '>Без процеп (непрекъснат режим)</option></select></label>';
 	echo '<label>Корекция на дължината (точки)<input class="mfd-field" name="ly" type="number" min="-60" max="60" value="' . esc_attr( $pr['ly'] ) . '"></label>';
 	echo '<label class="mm-check"><input type="checkbox" name="invert" value="1"' . checked( 1, $pr['invert'], false ) . '> Обърни цветовете (ако тестът е негатив)</label>';
 	echo '</div><div class="ml-act"><button class="mfd-btn" type="submit">Запази</button> <button class="mfd-btn mm-alt" type="button" id="ml-find">Намери принтери</button> <button class="mfd-btn mm-alt" type="button" id="ml-test">Тестов етикет</button></div>';
