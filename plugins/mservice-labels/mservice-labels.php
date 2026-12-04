@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Labels
  * Description: Етикети за Mservice Frontdesk: шаблони (размер, QR или баркод, полета) и общ прозорец за печат. Другите модули добавят бутон „Етикет“ през ml_button().
- * Version: 0.1.0
+ * Version: 0.2.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ML_VERSION', '0.1.0' );
+define( 'ML_VERSION', '0.2.0' );
 define( 'ML_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ML_URI', plugin_dir_url( __FILE__ ) );
 
@@ -21,6 +21,8 @@ add_action( 'wp_enqueue_scripts', 'ml_enqueue' );
 add_action( 'wp_footer', 'ml_footer_data' );
 add_action( 'admin_post_ml_save', 'ml_handle_save' );
 add_action( 'admin_post_ml_delete', 'ml_handle_delete' );
+add_action( 'admin_post_ml_save_printer', 'ml_handle_save_printer' );
+add_action( 'admin_post_ml_add_preset', 'ml_handle_add_preset' );
 
 function ml_url( $screen = 'templates', array $args = array() ) {
 	$base = function_exists( 'mfd_url' ) ? mfd_url( 'labels', $screen ) : home_url( '/app/labels/' . $screen . '/' );
@@ -88,6 +90,7 @@ function ml_register_module( $modules ) {
 		'order'   => 60,
 		'screens' => array(
 			array( 'slug' => 'templates', 'title' => 'Шаблони', 'callback' => 'ml_screen_templates', 'capability' => 'manage_options' ),
+			array( 'slug' => 'printer', 'title' => 'Принтер', 'callback' => 'ml_screen_printer', 'capability' => 'manage_options' ),
 		),
 	);
 	return $modules;
@@ -97,19 +100,66 @@ function ml_in_app() {
 	return (bool) get_query_var( 'mfd_module' ) && current_user_can( 'manage_options' );
 }
 
+function ml_printer_defaults() {
+	return array( 'mode' => 'browser', 'lang' => 'epl', 'printer' => '', 'dpi' => 203, 'dark' => 8, 'speed' => 2, 'gap' => 3.0, 'invert' => 0, 'ox' => 0, 'oy' => 0 );
+}
+
+function ml_clean_printer( array $in ) {
+	$d = ml_printer_defaults();
+	$g = function ( $k ) use ( $in, $d ) {
+		return isset( $in[ $k ] ) && is_scalar( $in[ $k ] ) ? (string) $in[ $k ] : (string) $d[ $k ];
+	};
+	return array(
+		'mode'    => 'qz' === $g( 'mode' ) ? 'qz' : 'browser',
+		'lang'    => 'zpl' === $g( 'lang' ) ? 'zpl' : 'epl',
+		'printer' => mb_substr( trim( wp_strip_all_tags( $g( 'printer' ) ) ), 0, 120 ),
+		'dpi'     => in_array( (int) $g( 'dpi' ), array( 203, 300 ), true ) ? (int) $g( 'dpi' ) : 203,
+		'dark'    => min( 15, max( 0, (int) $g( 'dark' ) ) ),
+		'speed'   => min( 6, max( 1, (int) $g( 'speed' ) ) ),
+		'gap'     => min( 10, max( 0, round( (float) str_replace( ',', '.', $g( 'gap' ) ), 1 ) ) ),
+		'invert'  => '1' === $g( 'invert' ) ? 1 : 0,
+		'ox'      => min( 100, max( -100, (int) $g( 'ox' ) ) ),
+		'oy'      => min( 100, max( -100, (int) $g( 'oy' ) ) ),
+	);
+}
+
+function ml_printer() {
+	$saved = get_option( 'ml_printer', null );
+	return ml_clean_printer( is_array( $saved ) ? $saved : array() );
+}
+
+function ml_qz_src() {
+	if ( file_exists( ML_DIR . 'assets/qz-tray.js' ) ) {
+		return ML_URI . 'assets/qz-tray.js';
+	}
+	return 'https://cdn.jsdelivr.net/npm/qz-tray@2.2.4/qz-tray.js';
+}
+
 function ml_enqueue() {
 	if ( ! ml_in_app() ) {
 		return;
 	}
+	$deps = array( 'mm-qr' );
+	$pr   = ml_printer();
+	if ( 'qz' === $pr['mode'] || ml_is_printer_screen() ) {
+		wp_enqueue_script( 'qz-tray', ml_qz_src(), array(), null, true );
+		$deps[] = 'qz-tray';
+	}
 	wp_enqueue_style( 'ml-app', ML_URI . 'assets/labels.css', array(), ML_VERSION );
 	wp_enqueue_script( 'mm-qr', ML_URI . 'assets/qr.js', array(), ML_VERSION, true );
-	wp_enqueue_script( 'ml-app', ML_URI . 'assets/labels.js', array( 'mm-qr' ), ML_VERSION, true );
+	wp_enqueue_script( 'ml-app', ML_URI . 'assets/labels.js', $deps, ML_VERSION, true );
+}
+
+function ml_is_printer_screen() {
+	$sc = get_query_var( 'mfd_screen' );
+	return is_string( $sc ) && 'printer' === $sc;
 }
 
 function ml_footer_data() {
 	if ( ! ml_in_app() ) {
 		return;
 	}
+	echo '<script type="application/json" id="ml-printer">' . wp_json_encode( ml_printer(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . '</script>';
 	echo '<script type="application/json" id="ml-templates">' . wp_json_encode( ml_templates(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . '</script>';
 }
 
@@ -208,5 +258,76 @@ function ml_handle_delete() {
 	}
 	update_option( 'ml_templates', $all, false );
 	wp_safe_redirect( ml_url( 'templates', array( 'ml_ok' => 'saved' ) ) );
+	exit;
+}
+
+
+function ml_screen_printer() {
+	$ok  = isset( $_GET['ml_ok'] ) ? sanitize_key( wp_unslash( $_GET['ml_ok'] ) ) : '';
+	$pr  = ml_printer();
+	if ( 'saved' === $ok ) {
+		echo '<div class="mfd-alert mm-ok" role="status">Записано.</div>';
+	}
+	if ( 'preset' === $ok ) {
+		echo '<div class="mfd-alert mm-ok" role="status">Добавени са шаблони 40×30 мм.</div>';
+	}
+	echo '<p class="mm-hint">Директният печат праща команда към Zebra LP 2844 през безплатната програма QZ Tray, инсталирана на компютъра с принтера (Windows). Без нея печатът остава през диалога на браузъра.</p>';
+	echo '<details class="mfd-details"><summary>Как се настройва (еднократно)</summary><ol class="mm-hint">';
+	echo '<li>На компютъра с принтера инсталирай QZ Tray от qz.io/download и го стартирай (иконка до часовника).</li>';
+	echo '<li>Принтерът трябва да е инсталиран в Windows (драйвер ZDesigner) — името му ще се покаже в списъка по-долу.</li>';
+	echo '<li>Натисни „Намери принтери“. QZ Tray ще попита дали да разреши този сайт — маркирай „Remember this decision“ и „Allow“.</li>';
+	echo '<li>Избери принтера, пусни „Тестов етикет“. Ако е отпечатан с обърнати цветове — включи „Обърни цветовете“. Ако излязат безсмислени символи — смени езика (EPL2 ↔ ZPL).</li>';
+	echo '<li>Калибрирай принтера за етикетите веднъж (Zebra Setup Utilities → Calibrate, или задръж Feed при включване), за да знае размера и процепа.</li>';
+	echo '</ol></details>';
+	echo '<form method="post" id="ml-pform" class="mm-form" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="ml_save_printer">';
+	wp_nonce_field( 'ml_save_printer' );
+	echo '<div class="mm-grid">';
+	echo '<label>Печат<select class="mfd-field" name="mode"><option value="browser"' . selected( $pr['mode'], 'browser', false ) . '>През браузъра (диалог)</option><option value="qz"' . selected( $pr['mode'], 'qz', false ) . '>Директно през QZ Tray</option></select></label>';
+	echo '<label>Език на принтера<select class="mfd-field" name="lang"><option value="epl"' . selected( $pr['lang'], 'epl', false ) . '>EPL2 (LP 2844)</option><option value="zpl"' . selected( $pr['lang'], 'zpl', false ) . '>ZPL (LP 2844-Z)</option></select></label>';
+	echo '<label>Име на принтера<input class="mfd-field" name="printer" id="ml-pname" maxlength="120" list="ml-plist" value="' . esc_attr( $pr['printer'] ) . '" placeholder="напр. ZDesigner LP 2844"><datalist id="ml-plist"></datalist></label>';
+	echo '<label>Резолюция (dpi)<select class="mfd-field" name="dpi"><option value="203"' . selected( $pr['dpi'], 203, false ) . '>203</option><option value="300"' . selected( $pr['dpi'], 300, false ) . '>300</option></select></label>';
+	echo '<label>Тъмнина (0–15)<input class="mfd-field" name="dark" type="number" min="0" max="15" value="' . esc_attr( $pr['dark'] ) . '"></label>';
+	echo '<label>Скорост (1–6)<input class="mfd-field" name="speed" type="number" min="1" max="6" value="' . esc_attr( $pr['speed'] ) . '"></label>';
+	echo '<label>Процеп между етикетите (мм)<input class="mfd-field" name="gap" type="number" min="0" max="10" step="0.1" value="' . esc_attr( $pr['gap'] ) . '"></label>';
+	echo '<label>Отместване X (точки)<input class="mfd-field" name="ox" type="number" min="-100" max="100" value="' . esc_attr( $pr['ox'] ) . '"></label>';
+	echo '<label>Отместване Y (точки)<input class="mfd-field" name="oy" type="number" min="-100" max="100" value="' . esc_attr( $pr['oy'] ) . '"></label>';
+	echo '<label class="mm-check"><input type="checkbox" name="invert" value="1"' . checked( 1, $pr['invert'], false ) . '> Обърни цветовете (ако тестът е негатив)</label>';
+	echo '</div><div class="ml-act"><button class="mfd-btn" type="submit">Запази</button> <button class="mfd-btn mm-alt" type="button" id="ml-find">Намери принтери</button> <button class="mfd-btn mm-alt" type="button" id="ml-test">Тестов етикет</button></div>';
+	echo '<p class="mm-hint" id="ml-pstat" role="status"></p></form>';
+	echo '<h2 class="mm-h2">Етикети 40×30 мм</h2><p class="mm-hint">Добавя два готови шаблона за размер 40×30 мм (QR вдясно и баркод отдолу). Старите шаблони остават.</p>';
+	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="ml_add_preset">';
+	wp_nonce_field( 'ml_add_preset' );
+	echo '<button class="mfd-btn mm-alt" type="submit">Добави шаблони 40×30</button></form>';
+}
+
+function ml_handle_save_printer() {
+	ml_guard( 'ml_save_printer' );
+	$in = array();
+	foreach ( array_keys( ml_printer_defaults() ) as $k ) {
+		$in[ $k ] = isset( $_POST[ $k ] ) && is_scalar( $_POST[ $k ] ) ? sanitize_text_field( wp_unslash( $_POST[ $k ] ) ) : '';
+	}
+	update_option( 'ml_printer', ml_clean_printer( $in ), false );
+	wp_safe_redirect( ml_url( 'printer', array( 'ml_ok' => 'saved' ) ) );
+	exit;
+}
+
+function ml_handle_add_preset() {
+	ml_guard( 'ml_add_preset' );
+	$all = ml_templates();
+	$have = array();
+	foreach ( $all as $t ) {
+		$have[ $t['id'] ] = true;
+	}
+	$new = array(
+		array( 'id' => 'q4030', 'name' => 'QR 40×30', 'w' => 40, 'h' => 30, 'code' => 'qr', 'layout' => 'row', 'sub' => 1, 'text' => 1, 'title_mm' => 3.0 ),
+		array( 'id' => 'b4030', 'name' => 'Баркод 40×30', 'w' => 40, 'h' => 30, 'code' => 'bar', 'layout' => 'col', 'sub' => 1, 'text' => 0, 'title_mm' => 3.0 ),
+	);
+	foreach ( $new as $t ) {
+		if ( empty( $have[ $t['id'] ] ) ) {
+			$all[] = ml_clean_template( $t );
+		}
+	}
+	update_option( 'ml_templates', array_values( $all ), false );
+	wp_safe_redirect( ml_url( 'printer', array( 'ml_ok' => 'preset' ) ) );
 	exit;
 }

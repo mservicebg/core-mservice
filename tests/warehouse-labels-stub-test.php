@@ -76,4 +76,15 @@ $_POST=['id'=>'3'];$_POST['confirm']='';$u=call('wh_handle_delete_location'); t(
 $_POST=['id'=>'3','confirm'=>'1'];call('wh_handle_delete_location'); t('empty location deleted',!isset($wpdb->t['locations'][3]));
 ob_start();$_GET=['wh'=>'2'];wh_screen_edit();$h=ob_get_clean(); t('edit screen',strpos($h,'wh_delete_location')!==false&&strpos($h,'Стелаж 1')!==false);
 $m=wh_register_module([]); t('module reg',$m[0]['slug']==='warehouse'&&count($m[0]['screens'])===3);
+
+// принтер (QZ Tray)
+$pr=ml_printer(); t('printer defaults',$pr['mode']==='browser'&&$pr['lang']==='epl'&&$pr['dpi']===203&&$pr['gap']===3.0);
+$_POST=['mode'=>'qz','lang'=>'zpl','printer'=>'ZDesigner <b>LP 2844</b>','dpi'=>'999','dark'=>'99','speed'=>'0','gap'=>'2,5','invert'=>'1','ox'=>'-500','oy'=>'3'];
+$u=call('ml_handle_save_printer'); $pr=ml_printer();
+t('printer saved+clamped',strpos($u,'saved')!==false&&$pr['mode']==='qz'&&$pr['lang']==='zpl'&&$pr['printer']==='ZDesigner LP 2844'&&$pr['dpi']===203&&$pr['dark']===15&&$pr['speed']===1&&$pr['gap']===2.5&&$pr['invert']===1&&$pr['ox']===-100&&$pr['oy']===3);
+$_POST=['mode'=>'evil','lang'=>'x'];call('ml_handle_save_printer');$pr=ml_printer(); t('bad mode falls back',$pr['mode']==='browser'&&$pr['lang']==='epl');
+$n0=count(ml_templates());call('ml_handle_add_preset');call('ml_handle_add_preset');$ts=ml_templates(); t('preset 40x30 once',count($ts)===$n0+2&&$ts[$n0]['w']==40.0&&$ts[$n0]['h']==30.0);
+ob_start();ml_screen_printer();$h=ob_get_clean(); t('printer screen',strpos($h,'ml-pform')!==false&&strpos($h,'QZ Tray')!==false&&strpos($h,'ml_save_printer')!==false);
+ob_start();ml_footer_data();$f=ob_get_clean(); t('footer has printer json',strpos($f,'id="ml-printer"')!==false);
+$m=ml_register_module([]); t('labels screens',count($m[0]['screens'])===2);
 echo "ok=$ok bad=$bad\n";

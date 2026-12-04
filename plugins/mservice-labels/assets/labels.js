@@ -70,10 +70,142 @@
 		return mods ? side / mods : 0;
 	}
 
+	/* ---------- Директен печат (QZ Tray): етикетът се рисува върху платно и се праща като растерна картинка, така кирилицата и QR работят без шрифтове в принтера ---------- */
+	function printerCfg() {
+		var el = document.getElementById('ml-printer'), c = {};
+		try { c = JSON.parse(el ? el.textContent : '{}') || {}; } catch (e) { c = {}; }
+		return c;
+	}
+	function mmPx(mm, dpi) { return Math.round(mm * dpi / 25.4); }
+	function wrapText(ctx, text, maxW) {
+		var words = String(text).split(/\s+/), lines = [], cur = '', i, w;
+		for (i = 0; i < words.length; i++) {
+			w = words[i];
+			while (ctx.measureText(w).width > maxW && w.length > 1) {
+				var k = w.length;
+				while (k > 1 && ctx.measureText(w.slice(0, k)).width > maxW) { k--; }
+				if (cur) { lines.push(cur); cur = ''; }
+				lines.push(w.slice(0, k)); w = w.slice(k);
+			}
+			if (!cur) { cur = w; } else if (ctx.measureText(cur + ' ' + w).width <= maxW) { cur += ' ' + w; } else { lines.push(cur); cur = w; }
+		}
+		if (cur) { lines.push(cur); }
+		return lines;
+	}
+	function drawText(ctx, d, t, box, dpi) {
+		var parts = [], fs = mmPx(t.title_mm, dpi), minFs = mmPx(2.2, dpi), lines, total, ratio;
+		for (; fs >= minFs; fs -= 1) {
+			parts = [];
+			ctx.font = 'bold ' + fs + 'px Arial, Helvetica, sans-serif';
+			var long1 = false;
+			String(d.title || '').split(/\s+/).forEach(function (w) { if (ctx.measureText(w).width > box.w) { long1 = true; } });
+			if (long1 && fs > minFs) { continue; }
+			lines = wrapText(ctx, d.title || '', box.w).slice(0, 3);
+			parts.push({ font: ctx.font, lines: lines, lh: Math.round(fs * 1.1) });
+			if (t.sub && d.sub) { var f2 = Math.max(minFs, Math.round(fs * 0.85)); ctx.font = f2 + 'px Arial, Helvetica, sans-serif'; parts.push({ font: ctx.font, lines: wrapText(ctx, d.sub, box.w).slice(0, 1), lh: Math.round(f2 * 1.1) }); }
+			if (t.text && d.text) { var f3 = Math.max(minFs, Math.round(fs * 0.75)); ctx.font = f3 + 'px Arial, Helvetica, sans-serif'; parts.push({ font: ctx.font, lines: wrapText(ctx, d.text, box.w).slice(0, 2), lh: Math.round(f3 * 1.15) }); }
+			total = 0; parts.forEach(function (p) { total += p.lines.length * p.lh; });
+			if (total <= box.h) { break; }
+		}
+		var y = box.y;
+		ctx.textBaseline = 'top'; ctx.fillStyle = '#000';
+		parts.forEach(function (p) { ctx.font = p.font; p.lines.forEach(function (ln) { if (y + p.lh <= box.y + box.h + 2) { ctx.fillText(ln, box.x, y); } y += p.lh; }); });
+	}
+	function qrMatrix(txt) { return window.MMQR ? window.MMQR.matrix(txt) : null; }
+	function drawQr(ctx, txt, box) {
+		var m = qrMatrix(txt); if (!m) { return; }
+		var n = m.length, tot = n + 4, px = Math.max(1, Math.floor(Math.min(box.w, box.h) / tot)), size = tot * px;
+		var x0 = Math.round(box.x + (box.w - size) / 2) + 2 * px, y0 = Math.round(box.y + (box.h - size) / 2) + 2 * px, r, c;
+		ctx.fillStyle = '#000';
+		for (r = 0; r < n; r++) { for (c = 0; c < n; c++) { if (m[r][c]) { ctx.fillRect(x0 + c * px, y0 + r * px, px, px); } } }
+	}
+	function drawBar(ctx, txt, box) {
+		var w = code128(txt); if (!w) { return; }
+		var tot = 20, i; for (i = 0; i < w.length; i++) { tot += parseInt(w.charAt(i), 10); }
+		var px = Math.max(1, Math.floor(box.w / tot)), x = box.x + Math.round((box.w - tot * px) / 2) + 10 * px, bar = true, n;
+		ctx.fillStyle = '#000';
+		for (i = 0; i < w.length; i++) { n = parseInt(w.charAt(i), 10); if (bar) { ctx.fillRect(x, box.y, n * px, box.h); } x += n * px; bar = !bar; }
+	}
+	// Връща { w, h, rowBytes, bytes } където бит 1 = черна точка.
+	function renderLabel(d, t, dpi, ox, oy) {
+		var W = Math.ceil(mmPx(t.w, dpi) / 8) * 8, H = mmPx(t.h, dpi), m = mmPx(1.5, dpi);
+		var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+		var ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+		var kind = d.code ? kindOf(t, d) : 'none', tb = { x: m, y: m, w: W - 2 * m, h: H - 2 * m };
+		if (kind === 'bar') {
+			var bh = mmPx(Math.max(6, Math.round(t.h * 0.38)), dpi) | 0; bh = mmPx(Math.max(6, Math.round(t.h * 0.38)), dpi);
+			tb.h = H - 3 * m - bh;
+			drawBar(ctx, d.code, { x: m, y: H - m - bh, w: W - 2 * m, h: bh });
+		} else if (kind === 'qr') {
+			if (t.layout === 'row') {
+				var side = mmPx(Math.min(t.h - 3, t.w * 0.5), dpi);
+				tb.w = W - side - 3 * m;
+				drawQr(ctx, d.code, { x: W - m - side, y: Math.round((H - side) / 2), w: side, h: side });
+			} else {
+				var s2 = mmPx(Math.min(t.h * 0.5, t.w - 3), dpi);
+				tb.h = H - 3 * m - s2;
+				drawQr(ctx, d.code, { x: Math.round((W - s2) / 2), y: H - m - s2, w: s2, h: s2 });
+			}
+		}
+		drawText(ctx, d, t, tb, dpi);
+		var img = ctx.getImageData(0, 0, W, H).data, rb = W / 8, bytes = new Uint8Array(rb * H), x, y, v;
+		ox = ox | 0; oy = oy | 0;
+		for (y = 0; y < H; y++) {
+			for (x = 0; x < W; x++) {
+				var sx = x - ox, sy = y - oy;
+				if (sx < 0 || sy < 0 || sx >= W || sy >= H) { continue; }
+				v = img[(sy * W + sx) * 4 + 3] > 0 && (img[(sy * W + sx) * 4] + img[(sy * W + sx) * 4 + 1] + img[(sy * W + sx) * 4 + 2]) / 3 < 128;
+				if (v) { bytes[y * rb + (x >> 3)] |= (0x80 >> (x & 7)); }
+			}
+		}
+		return { w: W, h: H, rowBytes: rb, bytes: bytes };
+	}
+	function strBytes(s) { var a = [], i; for (i = 0; i < s.length; i++) { a.push(s.charCodeAt(i) & 255); } return a; }
+	function toB64(arr) { var s = '', i, ch = 0x8000; for (i = 0; i < arr.length; i += ch) { s += String.fromCharCode.apply(null, arr.subarray ? arr.subarray(i, i + ch) : arr.slice(i, i + ch)); } return btoa(s); }
+	// Връща масив от байтове с команда за принтера.
+	function buildJob(img, cfg, copies) {
+		var n = Math.min(200, Math.max(1, copies | 0 || 1)), out = [], i;
+		if (cfg.lang === 'zpl') {
+			var hex = '', hx = '0123456789ABCDEF', b, total = img.bytes.length, bytes = img.bytes;
+			for (i = 0; i < total; i++) { b = cfg.invert ? (bytes[i] ^ 255) : bytes[i]; hex += hx.charAt(b >> 4) + hx.charAt(b & 15); }
+			return strBytes('~SD' + (cfg.dark * 2) + '\n^XA^PW' + img.w + '^LL' + img.h + '^LH0,0^PR' + cfg.speed + '^PON^FO0,0^GFA,' + total + ',' + total + ',' + img.rowBytes + ',' + hex + '^FS^PQ' + n + ',0,1,N^XZ\n');
+		}
+		// EPL2: в GW бит 0 = черна точка, затова обръщаме; „Обърни цветовете“ връща обратно.
+		var data = new Uint8Array(img.bytes.length);
+		for (i = 0; i < data.length; i++) { data[i] = cfg.invert ? img.bytes[i] : (img.bytes[i] ^ 255); }
+		var gapDots = mmPx(cfg.gap, cfg.dpi), head = 'N\nq' + img.w + '\nQ' + img.h + ',' + gapDots + '\nD' + cfg.dark + '\nS' + cfg.speed + '\nGW0,0,' + img.rowBytes + ',' + img.h + ',';
+		out = strBytes('\n' + head);
+		for (i = 0; i < data.length; i++) { out.push(data[i]); }
+		strBytes('\nP' + n + '\n').forEach(function (c) { out.push(c); });
+		return out;
+	}
+	var qzReady = null;
+	function qzConnect() {
+		if (!window.qz) { return Promise.reject(new Error('Не е заредена библиотеката на QZ Tray (липсва интернет или е блокирана).')); }
+		if (!qzReady) {
+			qz.security.setCertificatePromise(function (resolve) { resolve(); });
+			qz.security.setSignatureAlgorithm('SHA512');
+			qz.security.setSignaturePromise(function () { return function (resolve) { resolve(); }; });
+		}
+		if (qz.websocket.isActive()) { return Promise.resolve(); }
+		return qz.websocket.connect({ retries: 1, delay: 1 }).then(function () { qzReady = true; }, function () {
+			throw new Error('Няма връзка с QZ Tray. Стартирай програмата на компютъра с принтера и опитай пак.');
+		});
+	}
+	function qzFind() { return qzConnect().then(function () { return qz.printers.find(); }); }
+	function qzPrint(d, t, copies, cfg) {
+		if (!cfg.printer) { return Promise.reject(new Error('Не е избран принтер — модул „Етикети“ → Принтер.')); }
+		var img = renderLabel(d, t, cfg.dpi, cfg.ox, cfg.oy), bytes = buildJob(img, cfg, copies), arr = new Uint8Array(bytes);
+		return qzConnect().then(function () {
+			var conf = qz.configs.create(cfg.printer, { jobName: 'Mservice етикет' });
+			return qz.print(conf, [{ type: 'raw', format: 'base64', data: toB64(arr) }]);
+		});
+	}
+
 	function open(d) {
 		var ts = templates();
 		if (!ts.length) { alert('Няма шаблони за етикети.'); return; }
-		var ov = document.createElement('div');
+		var pcfg = printerCfg(), ov = document.createElement('div');
 		ov.className = 'ml-overlay';
 		var last = store('ml_tpl'), idx = 0, i;
 		for (i = 0; i < ts.length; i++) { if (ts[i].id === last) { idx = i; } }
@@ -82,8 +214,8 @@
 			'<div class="ml-form"><label>Шаблон<select class="mfd-field" id="ml-t">' + opts + '</select></label>' +
 			'<label>Брой<input class="mfd-field" id="ml-c" type="number" min="1" max="200" step="1" value="1"></label></div>' +
 			'<div class="ml-prev" id="ml-p"></div><p class="mm-hint" id="ml-h"></p>' +
-			'<div class="ml-act"><button class="mfd-btn" id="ml-print" type="button">Печат</button> <button class="mfd-btn mm-alt" id="ml-close" type="button">Затвори</button></div>' +
-			'<p class="mm-hint">В прозореца за печат избери принтера и хартия с размера на етикета. Шаблоните се настройват в модул „Етикети“.</p></div>';
+			'<div class="ml-act">' + (pcfg.mode === 'qz' ? '<button class="mfd-btn" id="ml-direct" type="button">Печат на принтера</button> <button class="mfd-btn mm-alt" id="ml-print" type="button">Печат през браузъра</button>' : '<button class="mfd-btn" id="ml-print" type="button">Печат</button>') + ' <button class="mfd-btn mm-alt" id="ml-close" type="button">Затвори</button></div>' +
+			'<p class="mm-hint" id="ml-st" role="status"></p><p class="mm-hint">' + (pcfg.mode === 'qz' ? 'Директният печат ползва QZ Tray и принтера от модул „Етикети“ → Принтер.' : 'В прозореца за печат избери принтера и хартия с размера на етикета.') + ' Шаблоните се настройват в модул „Етикети“.</p></div>';
 		document.body.appendChild(ov);
 		var st = ov.querySelector('#ml-t'), sc = ov.querySelector('#ml-c'), pv = ov.querySelector('#ml-p'), hint = ov.querySelector('#ml-h');
 		st.value = String(idx);
@@ -100,6 +232,14 @@
 		ov.querySelector('#ml-close').addEventListener('click', close);
 		ov.addEventListener('click', function (e) { if (e.target === ov) { close(); } });
 		document.addEventListener('keydown', key);
+		var dir = ov.querySelector('#ml-direct');
+		if (dir) {
+			dir.addEventListener('click', function () {
+				var t = cur(), n = Math.min(200, Math.max(1, parseInt(sc.value, 10) || 1)), stat = ov.querySelector('#ml-st');
+				store('ml_tpl', t.id); dir.disabled = true; stat.textContent = 'Изпращане към принтера…';
+				qzPrint(d, t, n, pcfg).then(function () { stat.textContent = 'Изпратено: ' + n + ' бр.'; dir.disabled = false; }, function (e) { stat.textContent = 'Грешка: ' + (e && e.message ? e.message : e); dir.disabled = false; });
+			});
+		}
 		ov.querySelector('#ml-print').addEventListener('click', function () {
 			var t = cur(), n = Math.min(200, Math.max(1, parseInt(sc.value, 10) || 1));
 			store('ml_tpl', t.id);
@@ -115,7 +255,37 @@
 		});
 		draw();
 	}
-	window.MSLabels = { open: open, labelHtml: labelHtml };
+	window.MSLabels = { open: open, labelHtml: labelHtml, renderLabel: renderLabel, buildJob: buildJob, qzPrint: qzPrint };
+	function formCfg(f) {
+		var g = function (n) { return f.elements[n]; }, c = printerCfg();
+		['mode', 'lang', 'printer'].forEach(function (k) { c[k] = g(k).value; });
+		['dpi', 'dark', 'speed', 'ox', 'oy'].forEach(function (k) { c[k] = parseInt(g(k).value, 10) || 0; });
+		c.gap = parseFloat(g('gap').value) || 0; c.invert = g('invert').checked ? 1 : 0;
+		return c;
+	}
+	var pf = document.getElementById('ml-pform');
+	if (pf) {
+		var stat = document.getElementById('ml-pstat'), say = function (m) { stat.textContent = m; };
+		document.getElementById('ml-find').addEventListener('click', function () {
+			say('Свързване с QZ Tray…');
+			qzFind().then(function (list) {
+				var dl = document.getElementById('ml-plist'); dl.innerHTML = '';
+				list = [].concat(list || []);
+				list.forEach(function (n) { var o = document.createElement('option'); o.value = n; dl.appendChild(o); });
+				var zebra = list.filter(function (n) { return /zebra|zdesigner|2844/i.test(n); });
+				if (zebra.length && !pf.elements.printer.value) { pf.elements.printer.value = zebra[0]; }
+				say('Намерени принтери: ' + (list.length ? list.join(', ') : 'няма') + '. Не забравяй да натиснеш „Запази“.');
+			}, function (e) { say('Грешка: ' + (e && e.message ? e.message : e)); });
+		});
+		document.getElementById('ml-test').addEventListener('click', function () {
+			var ts = templates(), c = formCfg(pf), t = null, i;
+			for (i = 0; i < ts.length; i++) { if (ts[i].w === 40 && ts[i].h === 30) { t = ts[i]; break; } }
+			t = t || ts[0];
+			if (!t) { say('Няма шаблон.'); return; }
+			say('Печат на тест…');
+			qzPrint({ title: 'Химикалка - BLOP-013', sub: 'БЯЛ', text: 'MP-BLOP-013-БЯЛ', code: 'MM000123' }, t, 1, c).then(function () { say('Тестът е изпратен (шаблон „' + t.name + '“).'); }, function (e) { say('Грешка: ' + (e && e.message ? e.message : e)); });
+		});
+	}
 	document.addEventListener('click', function (e) {
 		var a = e.target.closest ? e.target.closest('a.ml-open') : null;
 		if (!a) { return; }
