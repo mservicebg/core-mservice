@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Labels
  * Description: Етикети за Mservice Frontdesk: шаблони (размер, QR или баркод, полета) и общ прозорец за печат. Другите модули добавят бутон „Етикет“ през ml_button().
- * Version: 0.2.0
+ * Version: 0.2.1
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ML_VERSION', '0.2.0' );
+define( 'ML_VERSION', '0.2.1' );
 define( 'ML_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ML_URI', plugin_dir_url( __FILE__ ) );
 
@@ -53,6 +53,16 @@ function ml_clean_template( array $t ) {
 
 function ml_templates() {
 	$saved = get_option( 'ml_templates', null );
+	if ( is_array( $saved ) && ! get_option( 'ml_mig_021', false ) ) {
+		// 0.2.1: готовите шаблони 40×30 вече не печатат SKU (може да се върне от шаблона).
+		foreach ( $saved as $i => $t ) {
+			if ( is_array( $t ) && isset( $t['id'] ) && 'q4030' === $t['id'] ) {
+				$saved[ $i ]['text'] = 0;
+			}
+		}
+		update_option( 'ml_templates', $saved, false );
+		update_option( 'ml_mig_021', 1, false );
+	}
 	if ( ! is_array( $saved ) || ! $saved ) {
 		return ml_default_templates();
 	}
@@ -101,7 +111,7 @@ function ml_in_app() {
 }
 
 function ml_printer_defaults() {
-	return array( 'mode' => 'browser', 'lang' => 'epl', 'printer' => '', 'dpi' => 203, 'dark' => 8, 'speed' => 2, 'gap' => 3.0, 'invert' => 0, 'ox' => 0, 'oy' => 0 );
+	return array( 'mode' => 'browser', 'lang' => 'epl', 'printer' => '', 'dpi' => 203, 'dark' => 8, 'speed' => 2, 'gap' => 3.0, 'invert' => 0, 'ox' => 0, 'oy' => 0, 'margin' => 3.0, 'ly' => 0 );
 }
 
 function ml_clean_printer( array $in ) {
@@ -120,6 +130,8 @@ function ml_clean_printer( array $in ) {
 		'invert'  => '1' === $g( 'invert' ) ? 1 : 0,
 		'ox'      => min( 100, max( -100, (int) $g( 'ox' ) ) ),
 		'oy'      => min( 100, max( -100, (int) $g( 'oy' ) ) ),
+		'margin'  => min( 8, max( 0.5, round( (float) str_replace( ',', '.', $g( 'margin' ) ), 1 ) ) ),
+		'ly'      => min( 60, max( -60, (int) $g( 'ly' ) ) ),
 	);
 }
 
@@ -291,6 +303,8 @@ function ml_screen_printer() {
 	echo '<label>Процеп между етикетите (мм)<input class="mfd-field" name="gap" type="number" min="0" max="10" step="0.1" value="' . esc_attr( $pr['gap'] ) . '"></label>';
 	echo '<label>Отместване X (точки)<input class="mfd-field" name="ox" type="number" min="-100" max="100" value="' . esc_attr( $pr['ox'] ) . '"></label>';
 	echo '<label>Отместване Y (точки)<input class="mfd-field" name="oy" type="number" min="-100" max="100" value="' . esc_attr( $pr['oy'] ) . '"></label>';
+	echo '<label>Поле от ръба (мм)<input class="mfd-field" name="margin" type="number" min="0.5" max="8" step="0.5" value="' . esc_attr( $pr['margin'] ) . '"></label>';
+	echo '<label>Корекция на дължината (точки)<input class="mfd-field" name="ly" type="number" min="-60" max="60" value="' . esc_attr( $pr['ly'] ) . '"></label>';
 	echo '<label class="mm-check"><input type="checkbox" name="invert" value="1"' . checked( 1, $pr['invert'], false ) . '> Обърни цветовете (ако тестът е негатив)</label>';
 	echo '</div><div class="ml-act"><button class="mfd-btn" type="submit">Запази</button> <button class="mfd-btn mm-alt" type="button" id="ml-find">Намери принтери</button> <button class="mfd-btn mm-alt" type="button" id="ml-test">Тестов етикет</button></div>';
 	echo '<p class="mm-hint" id="ml-pstat" role="status"></p></form>';
@@ -319,7 +333,7 @@ function ml_handle_add_preset() {
 		$have[ $t['id'] ] = true;
 	}
 	$new = array(
-		array( 'id' => 'q4030', 'name' => 'QR 40×30', 'w' => 40, 'h' => 30, 'code' => 'qr', 'layout' => 'row', 'sub' => 1, 'text' => 1, 'title_mm' => 3.0 ),
+		array( 'id' => 'q4030', 'name' => 'QR 40×30', 'w' => 40, 'h' => 30, 'code' => 'qr', 'layout' => 'row', 'sub' => 1, 'text' => 0, 'title_mm' => 3.0 ),
 		array( 'id' => 'b4030', 'name' => 'Баркод 40×30', 'w' => 40, 'h' => 30, 'code' => 'bar', 'layout' => 'col', 'sub' => 1, 'text' => 0, 'title_mm' => 3.0 ),
 	);
 	foreach ( $new as $t ) {

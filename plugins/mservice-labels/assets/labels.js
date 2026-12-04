@@ -93,7 +93,7 @@
 		return lines;
 	}
 	function drawText(ctx, d, t, box, dpi) {
-		var parts = [], fs = mmPx(t.title_mm, dpi), minFs = mmPx(2.2, dpi), lines, total, ratio;
+		var parts = [], fs = Math.round(mmPx(t.title_mm, dpi) * 0.9), minFs = mmPx(2.2, dpi), lines, total, ratio;
 		for (; fs >= minFs; fs -= 1) {
 			parts = [];
 			ctx.font = 'bold ' + fs + 'px Arial, Helvetica, sans-serif';
@@ -127,22 +127,22 @@
 		for (i = 0; i < w.length; i++) { n = parseInt(w.charAt(i), 10); if (bar) { ctx.fillRect(x, box.y, n * px, box.h); } x += n * px; bar = !bar; }
 	}
 	// Връща { w, h, rowBytes, bytes } където бит 1 = черна точка.
-	function renderLabel(d, t, dpi, ox, oy) {
-		var W = Math.ceil(mmPx(t.w, dpi) / 8) * 8, H = mmPx(t.h, dpi), m = mmPx(1.5, dpi);
+	function renderLabel(d, t, dpi, ox, oy, margin) {
+		var W = Math.ceil(mmPx(t.w, dpi) / 8) * 8, H = mmPx(t.h, dpi), m = mmPx(margin > 0 ? margin : 3, dpi);
 		var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
 		var ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
 		var kind = d.code ? kindOf(t, d) : 'none', tb = { x: m, y: m, w: W - 2 * m, h: H - 2 * m };
 		if (kind === 'bar') {
-			var bh = mmPx(Math.max(6, Math.round(t.h * 0.38)), dpi) | 0; bh = mmPx(Math.max(6, Math.round(t.h * 0.38)), dpi);
+			var bh = Math.round(H * 0.32);
 			tb.h = H - 3 * m - bh;
 			drawBar(ctx, d.code, { x: m, y: H - m - bh, w: W - 2 * m, h: bh });
 		} else if (kind === 'qr') {
 			if (t.layout === 'row') {
-				var side = mmPx(Math.min(t.h - 3, t.w * 0.5), dpi);
+				var side = Math.min(H - 2 * m, Math.round(W * 0.45));
 				tb.w = W - side - 3 * m;
 				drawQr(ctx, d.code, { x: W - m - side, y: Math.round((H - side) / 2), w: side, h: side });
 			} else {
-				var s2 = mmPx(Math.min(t.h * 0.5, t.w - 3), dpi);
+				var s2 = Math.min(Math.round(H * 0.45), W - 2 * m);
 				tb.h = H - 3 * m - s2;
 				drawQr(ctx, d.code, { x: Math.round((W - s2) / 2), y: H - m - s2, w: s2, h: s2 });
 			}
@@ -168,12 +168,12 @@
 		if (cfg.lang === 'zpl') {
 			var hex = '', hx = '0123456789ABCDEF', b, total = img.bytes.length, bytes = img.bytes;
 			for (i = 0; i < total; i++) { b = cfg.invert ? (bytes[i] ^ 255) : bytes[i]; hex += hx.charAt(b >> 4) + hx.charAt(b & 15); }
-			return strBytes('~SD' + (cfg.dark * 2) + '\n^XA^PW' + img.w + '^LL' + img.h + '^LH0,0^PR' + cfg.speed + '^PON^FO0,0^GFA,' + total + ',' + total + ',' + img.rowBytes + ',' + hex + '^FS^PQ' + n + ',0,1,N^XZ\n');
+			return strBytes('~SD' + (cfg.dark * 2) + '\n^XA^PW' + img.w + '^LL' + (img.h + (cfg.ly | 0)) + '^LH0,0^PR' + cfg.speed + '^PON^FO0,0^GFA,' + total + ',' + total + ',' + img.rowBytes + ',' + hex + '^FS^PQ' + n + ',0,1,N^XZ\n');
 		}
 		// EPL2: в GW бит 0 = черна точка, затова обръщаме; „Обърни цветовете“ връща обратно.
 		var data = new Uint8Array(img.bytes.length);
 		for (i = 0; i < data.length; i++) { data[i] = cfg.invert ? img.bytes[i] : (img.bytes[i] ^ 255); }
-		var gapDots = mmPx(cfg.gap, cfg.dpi), head = 'N\nq' + img.w + '\nQ' + img.h + ',' + gapDots + '\nD' + cfg.dark + '\nS' + cfg.speed + '\nGW0,0,' + img.rowBytes + ',' + img.h + ',';
+		var gapDots = mmPx(cfg.gap, cfg.dpi), head = 'N\nq' + img.w + '\nQ' + (img.h + (cfg.ly | 0)) + ',' + gapDots + '\nD' + cfg.dark + '\nS' + cfg.speed + '\nGW0,0,' + img.rowBytes + ',' + img.h + ',';
 		out = strBytes('\n' + head);
 		for (i = 0; i < data.length; i++) { out.push(data[i]); }
 		strBytes('\nP' + n + '\n').forEach(function (c) { out.push(c); });
@@ -195,7 +195,7 @@
 	function qzFind() { return qzConnect().then(function () { return qz.printers.find(); }); }
 	function qzPrint(d, t, copies, cfg) {
 		if (!cfg.printer) { return Promise.reject(new Error('Не е избран принтер — модул „Етикети“ → Принтер.')); }
-		var img = renderLabel(d, t, cfg.dpi, cfg.ox, cfg.oy), bytes = buildJob(img, cfg, copies), arr = new Uint8Array(bytes);
+		var img = renderLabel(d, t, cfg.dpi, cfg.ox, cfg.oy, cfg.margin), bytes = buildJob(img, cfg, copies), arr = new Uint8Array(bytes);
 		return qzConnect().then(function () {
 			var conf = qz.configs.create(cfg.printer, { jobName: 'Mservice етикет' });
 			return qz.print(conf, [{ type: 'raw', format: 'base64', data: toB64(arr) }]);
@@ -260,7 +260,7 @@
 		var g = function (n) { return f.elements[n]; }, c = printerCfg();
 		['mode', 'lang', 'printer'].forEach(function (k) { c[k] = g(k).value; });
 		['dpi', 'dark', 'speed', 'ox', 'oy'].forEach(function (k) { c[k] = parseInt(g(k).value, 10) || 0; });
-		c.gap = parseFloat(g('gap').value) || 0; c.invert = g('invert').checked ? 1 : 0;
+		c.gap = parseFloat(g('gap').value) || 0; c.margin = parseFloat(g('margin').value) || 3; c.ly = parseInt(g('ly').value, 10) || 0; c.invert = g('invert').checked ? 1 : 0;
 		return c;
 	}
 	var pf = document.getElementById('ml-pform');
