@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Labels
  * Description: Етикети за Mservice Frontdesk: шаблони (размер, QR или баркод, полета) и общ прозорец за печат. Другите модули добавят бутон „Етикет“ през ml_button().
- * Version: 0.2.2
+ * Version: 0.2.3
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ML_VERSION', '0.2.2' );
+define( 'ML_VERSION', '0.2.3' );
 define( 'ML_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ML_URI', plugin_dir_url( __FILE__ ) );
 
@@ -111,7 +111,7 @@ function ml_in_app() {
 }
 
 function ml_printer_defaults() {
-	return array( 'mode' => 'browser', 'lang' => 'epl', 'printer' => '', 'dpi' => 203, 'dark' => 8, 'speed' => 2, 'gap' => 3.0, 'invert' => 0, 'ox' => 0, 'oy' => 0, 'margin' => 3.0, 'ly' => 0, 'qmode' => 'q' );
+	return array( 'mode' => 'browser', 'lang' => 'epl', 'printer' => '', 'dpi' => 203, 'dark' => 8, 'speed' => 2, 'gap' => 3.0, 'invert' => 0, 'ox' => 0, 'oy' => 0, 'margin' => 3.0, 'ly' => 0, 'qmode' => 'none' );
 }
 
 function ml_clean_printer( array $in ) {
@@ -132,7 +132,7 @@ function ml_clean_printer( array $in ) {
 		'oy'      => min( 100, max( -100, (int) $g( 'oy' ) ) ),
 		'margin'  => min( 8, max( 0.5, round( (float) str_replace( ',', '.', $g( 'margin' ) ), 1 ) ) ),
 		'ly'      => min( 60, max( -60, (int) $g( 'ly' ) ) ),
-		'qmode'   => in_array( $g( 'qmode' ), array( 'q', 'none', 'cont' ), true ) ? $g( 'qmode' ) : 'q',
+		'qmode'   => in_array( $g( 'qmode' ), array( 'q', 'none', 'cont' ), true ) ? $g( 'qmode' ) : 'none',
 	);
 }
 
@@ -309,6 +309,8 @@ function ml_screen_printer() {
 	echo '<label>Корекция на дължината (точки)<input class="mfd-field" name="ly" type="number" min="-60" max="60" value="' . esc_attr( $pr['ly'] ) . '"></label>';
 	echo '<label class="mm-check"><input type="checkbox" name="invert" value="1"' . checked( 1, $pr['invert'], false ) . '> Обърни цветовете (ако тестът е негатив)</label>';
 	echo '</div><div class="ml-act"><button class="mfd-btn" type="submit">Запази</button> <button class="mfd-btn mm-alt" type="button" id="ml-find">Намери принтери</button> <button class="mfd-btn mm-alt" type="button" id="ml-test">Тестов етикет</button></div>';
+	echo '<div class="ml-act"><button class="mfd-btn mm-alt" type="button" id="ml-cal">Калибрирай принтера</button> <button class="mfd-btn mm-alt" type="button" id="ml-txt">Тест само с текст</button></div>';
+	echo '<p class="mm-hint">„Калибрирай“ праща команда AutoSense: принтерът изкарва 2–3 етикета и запомня размера и процепа. EPL2 пази последно пратената дължина (Q) в паметта си, затова при проблем с празен етикет първо калибрирай, после ползвай „Не пращай дължина“. „Тест само с текст“ праща най-простия етикет без картинка — ако и той изкара празен, проблемът е в принтера/ролката, не в етикета.</p>';
 	echo '<p class="mm-hint" id="ml-pstat" role="status"></p></form>';
 	echo '<h2 class="mm-h2">Етикети 40×30 мм</h2><p class="mm-hint">Добавя два готови шаблона за размер 40×30 мм (QR вдясно и баркод отдолу). Старите шаблони остават.</p>';
 	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="ml_add_preset">';

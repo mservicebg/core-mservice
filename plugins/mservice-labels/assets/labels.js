@@ -193,6 +193,11 @@
 		});
 	}
 	function qzFind() { return qzConnect().then(function () { return qz.printers.find(); }); }
+	function qzRaw(cfg, text) {
+		if (!cfg.printer) { return Promise.reject(new Error('Не е избран принтер.')); }
+		var arr = new Uint8Array(strBytes(text));
+		return qzConnect().then(function () { return qz.print(qz.configs.create(cfg.printer, { jobName: 'Mservice принтер' }), [{ type: 'raw', format: 'base64', data: toB64(arr) }]); });
+	}
 	function qzPrint(d, t, copies, cfg) {
 		if (!cfg.printer) { return Promise.reject(new Error('Не е избран принтер — модул „Етикети“ → Принтер.')); }
 		var img = renderLabel(d, t, cfg.dpi, cfg.ox, cfg.oy, cfg.margin), bytes = buildJob(img, cfg, copies), arr = new Uint8Array(bytes);
@@ -255,7 +260,7 @@
 		});
 		draw();
 	}
-	window.MSLabels = { open: open, labelHtml: labelHtml, renderLabel: renderLabel, buildJob: buildJob, qzPrint: qzPrint };
+	window.MSLabels = { qzRaw: qzRaw, open: open, labelHtml: labelHtml, renderLabel: renderLabel, buildJob: buildJob, qzPrint: qzPrint };
 	function formCfg(f) {
 		var g = function (n) { return f.elements[n]; }, c = printerCfg();
 		['mode', 'lang', 'printer'].forEach(function (k) { c[k] = g(k).value; });
@@ -276,6 +281,16 @@
 				if (zebra.length && !pf.elements.printer.value) { pf.elements.printer.value = zebra[0]; }
 				say('Намерени принтери: ' + (list.length ? list.join(', ') : 'няма') + '. Не забравяй да натиснеш „Запази“.');
 			}, function (e) { say('Грешка: ' + (e && e.message ? e.message : e)); });
+		});
+		document.getElementById('ml-cal').addEventListener('click', function () {
+			if (!window.confirm('Принтерът ще изкара 2–3 етикета, за да измери ролката. Зареди етикети и продължи?')) { return; }
+			say('Калибриране…');
+			qzRaw(formCfg(pf), '\nxa\n').then(function () { say('Командата е изпратена. Изчакай принтера да спре, после натисни Feed — трябва да излезе точно един етикет.'); }, function (e) { say('Грешка: ' + (e && e.message ? e.message : e)); });
+		});
+		document.getElementById('ml-txt').addEventListener('click', function () {
+			var c = formCfg(pf);
+			say('Печат на текстов тест…');
+			qzRaw(c, '\nN\nq' + (Math.ceil(Math.round(40 * c.dpi / 25.4) / 8) * 8) + '\nA20,20,0,3,1,1,N,"TEST 123"\nP1\n').then(function () { say('Изпратено.'); }, function (e) { say('Грешка: ' + (e && e.message ? e.message : e)); });
 		});
 		document.getElementById('ml-test').addEventListener('click', function () {
 			var ts = templates(), c = formCfg(pf), t = null, i;
