@@ -62,3 +62,8 @@ a.mfd-card:hover{border-color:var(--acc)}
 .mfd-star{background:transparent;border:0;color:var(--mute);font-size:17px;line-height:1;cursor:pointer;padding:4px 6px;border-radius:6px}
 .mfd-star:hover{background:var(--surf)}.mfd-star.is-fav{color:var(--acc)}
 .mfd-subs{display:flex;flex-direction:column;gap:2px;margin-bottom:4px}
+
+.mfd-subrow{display:flex;align-items:center;gap:2px}.mfd-subrow .sub{flex:1;min-width:0}.mfd-subrow .mfd-star{opacity:.55}.mfd-subrow:hover .mfd-star,.mfd-subrow .mfd-star.is-fav,.mfd-subrow .mfd-star:focus-visible{opacity:1}
+@media (hover:none){.mfd-subrow .mfd-star{opacity:1}}
+.mfd-nav a.mfd-favscreen{padding-left:10px}
+#mfd-fav-s{display:flex;flex-direction:column;gap:2px}

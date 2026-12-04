@@ -35,3 +35,5 @@ tr.mm-low td{background:var(--err-bg)}
 .wh-list{margin:6px 0 12px 18px}
 .mm-table form{display:inline-block;margin:2px 0}
 .pr-qty{width:90px}
+
+.pr-addrows{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}.pr-addrow{display:grid;grid-template-columns:1fr 120px;gap:12px;align-items:end}.pr-addrow label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}

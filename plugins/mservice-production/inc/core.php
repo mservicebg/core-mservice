@@ -129,8 +129,9 @@ function pr_pers_cost( $pid ) {
 }
 
 /** Редове на продукт с изчислена сума: [редове, сума, брой редове без цена]. */
-function pr_product_breakdown( $id ) {
+function pr_product_breakdown( $id, $depth = 0, array $trail = array() ) {
 	global $wpdb;
+	$trail[] = (int) $id;
 	$out     = array();
 	$sum     = 0.0;
 	$missing = 0;
@@ -143,6 +144,18 @@ function pr_product_breakdown( $id ) {
 			$row['unit_cost'] = $c[0];
 			$row['bad']  = ! $p || $c[1] > 0 || $c[0] <= 0;
 			$row['unit'] = 'бр';
+		} elseif ( 'product' === $l->kind ) {
+			// Комплект: готов продукт вътре в друг. Цената е себестойността на вложения продукт.
+			$cp          = $wpdb->get_row( $wpdb->prepare( 'SELECT id, name FROM ' . pr_table( 'products' ) . ' WHERE id=%d', (int) $l->ref_id ) );
+			$row['name'] = $cp ? $cp->name : '(изтрит продукт)';
+			$row['unit'] = 'бр';
+			if ( $cp && $depth < 6 && ! in_array( (int) $cp->id, $trail, true ) ) {
+				$c                = pr_product_breakdown( $cp->id, $depth + 1, $trail );
+				$row['unit_cost'] = pr_ceil( $c[1] );
+				$row['bad']       = $c[2] > 0 || $row['unit_cost'] <= 0;
+			} else {
+				$row['bad'] = true;
+			}
 		} else {
 			$v = pr_variant_info( $l->ref_id );
 			if ( $v ) {
@@ -179,4 +192,33 @@ function pr_suggest( $cost, $markup_pct ) {
 function pr_profit( $cost, $price ) {
 	$profit = (float) $price - (float) $cost;
 	return array( $profit, (float) $price > 0 ? $profit / (float) $price * 100 : 0.0 );
+}
+
+
+/** Съдържа ли продукт $pid (пряко или през други продукти) продукта $target? Пази от цикли. */
+function pr_product_contains( $pid, $target, $depth = 0 ) {
+	if ( $depth > 10 ) {
+		return true;
+	}
+	foreach ( pr_product_lines( $pid ) as $l ) {
+		if ( 'product' !== $l->kind ) {
+			continue;
+		}
+		if ( (int) $l->ref_id === (int) $target || pr_product_contains( (int) $l->ref_id, $target, $depth + 1 ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/** Разпознава въведено от потребителя: „П#3 · име“ = персонализация, „Продукт#5 · име“ = продукт, друго = SKU. */
+function pr_parse_ref( $raw ) {
+	$raw = trim( (string) $raw );
+	if ( preg_match( '/^П#(\d+)/u', $raw, $m ) ) {
+		return array( 'pers', (int) $m[1] );
+	}
+	if ( preg_match( '/^Продукт#(\d+)/u', $raw, $m ) ) {
+		return array( 'product', (int) $m[1] );
+	}
+	return array( 'sku', $raw );
 }

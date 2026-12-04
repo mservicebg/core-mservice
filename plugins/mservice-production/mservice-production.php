@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Production
  * Description: Продукция за Mservice Frontdesk: персонализации (лазерно гравиране, печат, опаковка) и готови продукти. Продуктът = материал от склада + персонализации + надценка + крайна цена. Смята себестойност от цените в Материали. Не изписва стока от склада.
- * Version: 0.1.2
+ * Version: 0.2.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'PR_VERSION', '0.1.2' );
+define( 'PR_VERSION', '0.2.0' );
 define( 'PR_DB_VERSION', '1' );
 define( 'PR_DIR', plugin_dir_path( __FILE__ ) );
 define( 'PR_URI', plugin_dir_url( __FILE__ ) );

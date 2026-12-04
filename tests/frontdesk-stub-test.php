@@ -125,4 +125,9 @@ t('nav hides forbidden',strpos($h,'Таен')===false&&strpos($h,'Скрит')==
 t('nav name attr exclusive',substr_count($h,'name="mfd-acc"')===2);
 $h0=mfd_nav_modules_html($mods,'',[]); t('no favs: headings hidden',strpos($h0,'id="mfd-fav-h" hidden')!==false&&strpos($h0,'id="mfd-rest-h" hidden')!==false);
 $GLOBALS['UM'][7]['mfd_fav_modules']=['b','zzz']; t('fav get',mfd_fav_get(7)===['b','zzz']);
+$h=mfd_nav_modules_html($mods,'',['a/s1','a/s2','zzz/q','b']);
+t('fav screen link shown',strpos($h,'class="sub mfd-favscreen " data-key="a/s1"')!==false&&strpos($h,'Алфа › Екран 1')!==false);
+t('fav forbidden screen hidden',strpos($h,'data-key="a/s2" data-order')===false||strpos($h,'mfd-favscreen " data-key="a/s2"')===false);
+t('fav screen row star on',strpos($h,'data-key="a/s1"')!==false&&preg_match('/data-key="a\/s1"[^>]*>.*?is-fav/s',$h)===1);
+t('fav heading visible with only screens',strpos(mfd_nav_modules_html($mods,'',['a/s1']),'id="mfd-fav-h" hidden')===false);
 echo "ok=$ok bad=$bad\n";

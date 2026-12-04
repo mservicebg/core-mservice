@@ -23,6 +23,9 @@ function pr_messages() {
 		'e_price'   => 'Невалидна цена или надценка.',
 		'e_confirm' => 'Потвърдете изтриването с отметката.',
 		'e_used'    => 'Персонализацията се ползва в продукти. Първо я махнете от тях.',
+		'e_usedp'   => 'Продуктът се ползва в други продукти (комплекти). Първо го махнете от тях.',
+		'e_prod'    => 'Продуктът не е намерен.',
+		'e_cycle'   => 'Продуктът не може да съдържа себе си, пряко или през друг продукт.',
 		'e_dep'     => 'Липсва плъгинът „Материали“.',
 		'e_db'      => 'Записът не успя. Опитайте отново.',
 	);
@@ -104,25 +107,40 @@ function pr_handle_save_product() {
 	if ( '' !== $final_raw && ( null === $final || $final <= 0 ) ) {
 		pr_back( $scr, 'e_price', $args );
 	}
-	// Нов ред: проверка преди какъвто и да е запис.
-	$add_kind = 'pers' === pr_post( 'add_kind' ) ? 'pers' : 'variant';
-	$add      = null;
-	$add_qty  = pr_num( pr_post( 'add_qty', '1' ) );
-	if ( 'variant' === $add_kind && '' !== trim( (string) pr_post( 'add_sku' ) ) ) {
-		$v = pr_variant_by_sku( trim( sanitize_text_field( (string) pr_post( 'add_sku' ) ) ) );
-		if ( ! $v ) {
-			pr_back( $scr, 'e_sku', $args );
+	// Нови редове (до няколко наведнъж): всичко се проверява преди какъвто и да е запис.
+	$refs = pr_post_array( 'add_ref' );
+	$qtys = pr_post_array( 'add_qty' );
+	$adds = array();
+	foreach ( $refs as $i => $raw ) {
+		$raw = is_scalar( $raw ) ? trim( sanitize_text_field( (string) $raw ) ) : '';
+		if ( '' === $raw ) {
+			continue;
 		}
-		$add = array( 'variant', (int) $v['id'] );
-	} elseif ( 'pers' === $add_kind && (int) pr_post( 'add_pers', 0 ) > 0 ) {
-		$p = $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . pr_table( 'pers' ) . ' WHERE id=%d', (int) pr_post( 'add_pers', 0 ) ) );
-		if ( ! $p ) {
-			pr_back( $scr, 'e_pers', $args );
+		$q = pr_num( isset( $qtys[ $i ] ) && is_scalar( $qtys[ $i ] ) ? $qtys[ $i ] : '1' );
+		if ( null === $q || $q <= 0 ) {
+			pr_back( $scr, 'e_qty', $args );
 		}
-		$add = array( 'pers', (int) $p );
-	}
-	if ( $add && ( null === $add_qty || $add_qty <= 0 ) ) {
-		pr_back( $scr, 'e_qty', $args );
+		$ref = pr_parse_ref( $raw );
+		if ( 'sku' === $ref[0] ) {
+			$v = pr_variant_by_sku( $ref[1] );
+			if ( ! $v ) {
+				pr_back( $scr, 'e_sku', $args );
+			}
+			$adds[] = array( 'variant', (int) $v['id'], $q );
+		} elseif ( 'pers' === $ref[0] ) {
+			if ( ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . pr_table( 'pers' ) . ' WHERE id=%d', $ref[1] ) ) ) {
+				pr_back( $scr, 'e_pers', $args );
+			}
+			$adds[] = array( 'pers', $ref[1], $q );
+		} else {
+			if ( ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . pr_table( 'products' ) . ' WHERE id=%d', $ref[1] ) ) ) {
+				pr_back( $scr, 'e_prod', $args );
+			}
+			if ( $id && ( $ref[1] === $id || pr_product_contains( $ref[1], $id ) ) ) {
+				pr_back( $scr, 'e_cycle', $args );
+			}
+			$adds[] = array( 'product', $ref[1], $q );
+		}
 	}
 	$data = array(
 		'name'        => mb_substr( $name, 0, 190 ),
@@ -145,8 +163,8 @@ function pr_handle_save_product() {
 		}
 		$id = (int) $wpdb->insert_id;
 	}
-	if ( $add ) {
-		$wpdb->insert( pr_table( 'product_lines' ), array( 'product_id' => $id, 'kind' => $add[0], 'ref_id' => $add[1], 'qty' => pr_dec( $add_qty ) ) );
+	foreach ( $adds as $a ) {
+		$wpdb->insert( pr_table( 'product_lines' ), array( 'product_id' => $id, 'kind' => $a[0], 'ref_id' => $a[1], 'qty' => pr_dec( $a[2] ) ) );
 	}
 	if ( '1' === (string) pr_post( 'use_suggested' ) ) {
 		$bd = pr_product_breakdown( $id );
@@ -161,6 +179,9 @@ function pr_handle_delete_product() {
 	$id = (int) pr_post( 'id', 0 );
 	if ( '1' !== (string) pr_post( 'confirm' ) ) {
 		pr_back( 'product', 'e_confirm', array( 'pr' => $id ) );
+	}
+	if ( (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . pr_table( 'product_lines' ) . " WHERE kind='product' AND ref_id=%d", $id ) ) ) {
+		pr_back( 'product', 'e_usedp', array( 'pr' => $id ) );
 	}
 	$wpdb->delete( pr_table( 'product_lines' ), array( 'product_id' => $id ), array( '%d' ) );
 	$ok = $wpdb->delete( pr_table( 'products' ), array( 'id' => $id ), array( '%d' ) );

@@ -51,6 +51,22 @@ function pr_sku_datalist() {
 	return $h . '</datalist>';
 }
 
+/** Списък за избор: материали по SKU, персонализации и продукти (без самия продукт). */
+function pr_ref_datalist( $exclude_product = 0 ) {
+	global $wpdb;
+	$h = pr_sku_datalist();
+	$h = '' === $h ? '<datalist id="pr-skus">' : substr( $h, 0, -strlen( '</datalist>' ) );
+	foreach ( (array) $wpdb->get_results( 'SELECT id, name FROM ' . pr_table( 'pers' ) . ' ORDER BY name' ) as $pe ) {
+		$h .= '<option value="' . esc_attr( 'П#' . (int) $pe->id . ' · ' . $pe->name ) . '">персонализация</option>';
+	}
+	foreach ( (array) $wpdb->get_results( 'SELECT id, name FROM ' . pr_table( 'products' ) . ' ORDER BY name' ) as $pp ) {
+		if ( (int) $pp->id !== (int) $exclude_product ) {
+			$h .= '<option value="' . esc_attr( 'Продукт#' . (int) $pp->id . ' · ' . $pp->name ) . '">готов продукт</option>';
+		}
+	}
+	return $h . '</datalist>';
+}
+
 function pr_screen_products() {
 	global $wpdb;
 	pr_notice();
@@ -66,7 +82,13 @@ function pr_screen_products() {
 		$cost = pr_ceil( $bd[1] );
 		$fin  = null !== $p->final_price ? (float) $p->final_price : null;
 		$pf   = null !== $fin ? pr_profit( $cost, $fin ) : null;
-		echo '<tr><td><a href="' . esc_url( pr_url( 'product', array( 'pr' => (int) $p->id ) ) ) . '">' . esc_html( $p->name ) . '</a>' . ( $bd[2] ? ' <span class="mfd-badge">непълна цена</span>' : '' ) . '</td>';
+		$kit = false;
+		foreach ( $bd[0] as $br ) {
+			if ( 'product' === $br['kind'] ) {
+				$kit = true;
+			}
+		}
+		echo '<tr><td><a href="' . esc_url( pr_url( 'product', array( 'pr' => (int) $p->id ) ) ) . '">' . esc_html( $p->name ) . '</a>' . ( $kit ? ' <span class="mfd-badge">комплект</span>' : '' ) . ( $bd[2] ? ' <span class="mfd-badge">непълна цена</span>' : '' ) . '</td>';
 		echo '<td class="num">' . esc_html( pr_money( $cost ) ) . '</td><td class="num">' . esc_html( pr_qty_fmt( $p->markup_pct ) ) . ' %</td>';
 		echo '<td class="num">' . esc_html( pr_money( pr_suggest( $cost, $p->markup_pct ) ) ) . '</td>';
 		echo '<td class="num">' . ( null !== $fin ? esc_html( pr_money( $fin ) ) : '–' ) . '</td>';
@@ -87,7 +109,7 @@ function pr_screen_product() {
 		return;
 	}
 	echo '<p><a href="' . esc_url( pr_url( 'products' ) ) . '">← Продукти</a></p>';
-	echo pr_sku_datalist();
+	echo pr_ref_datalist( $id );
 	pr_form_open( 'pr_save_product' );
 	echo '<input type="hidden" name="id" value="' . $id . '"><div class="mm-grid">';
 	echo '<label>Име на продукта<input class="mfd-field" name="name" required maxlength="190" value="' . esc_attr( $p ? $p->name : '' ) . '" placeholder="напр. Химикалка с гравиране"></label>';
@@ -102,7 +124,7 @@ function pr_screen_product() {
 			echo '<table class="mfd-table mm-table"><thead><tr><th>Какво</th><th class="num">Количество</th><th class="num">Цена/ед.</th><th class="num">Сума</th><th>Махни</th></tr></thead><tbody>';
 			foreach ( $bd[0] as $r ) {
 				$l = $r['line'];
-				echo '<tr><td>' . esc_html( $r['name'] ) . ( 'pers' === $r['kind'] ? ' <span class="mfd-badge">персонализация</span>' : ( '' !== $r['sku'] ? ' <span class="mfd-badge">' . esc_html( $r['sku'] ) . '</span>' : '' ) ) . ( $r['bad'] ? ' <span class="mfd-badge">няма цена</span>' : '' ) . '</td>';
+				echo '<tr><td>' . esc_html( $r['name'] ) . ( 'pers' === $r['kind'] ? ' <span class="mfd-badge">персонализация</span>' : ( 'product' === $r['kind'] ? ' <span class="mfd-badge">готов продукт</span>' : ( '' !== $r['sku'] ? ' <span class="mfd-badge">' . esc_html( $r['sku'] ) . '</span>' : '' ) ) ) . ( $r['bad'] ? ' <span class="mfd-badge">няма цена</span>' : '' ) . '</td>';
 				echo '<td class="num"><input class="mfd-field pr-qty" name="qty[' . (int) $l->id . ']" value="' . esc_attr( pr_qty_fmt( $l->qty ) ) . '" inputmode="decimal"> ' . esc_html( $r['unit'] ) . '</td>';
 				echo '<td class="num">' . esc_html( pr_cost_fmt( $r['unit_cost'] ) ) . '</td><td class="num">' . esc_html( pr_cost_fmt( $r['total'] ) ) . '</td>';
 				echo '<td><input type="checkbox" name="del[' . (int) $l->id . ']" value="1" aria-label="Махни реда"></td></tr>';
@@ -112,14 +134,14 @@ function pr_screen_product() {
 			echo '<div class="mfd-empty"><p>Още няма съдържание. Добавете материал от склада и персонализации по-долу.</p></div>';
 		}
 	}
-	echo '<h2 class="mm-h2">Добави към състава</h2><div class="mm-grid">';
-	echo '<label>Вид<select class="mfd-field" name="add_kind"><option value="variant">Материал / услуга (по SKU)</option><option value="pers">Персонализация</option></select></label>';
-	echo '<label>SKU (материал, печат, минути машина)<input class="mfd-field" name="add_sku" list="pr-skus" maxlength="60"></label>';
-	echo '<label>…или персонализация<select class="mfd-field" name="add_pers"><option value="0">—</option>';
-	foreach ( (array) $wpdb->get_results( 'SELECT id, name FROM ' . pr_table( 'pers' ) . ' ORDER BY name' ) as $pe ) {
-		echo '<option value="' . (int) $pe->id . '">' . esc_html( $pe->name ) . '</option>';
+	echo '<h2 class="mm-h2">Добави към състава</h2>';
+	echo '<p class="mm-hint">Почни да пишеш SKU или име и избери от списъка: материал или услуга (по SKU), персонализация (П#…) или друг готов продукт (Продукт#…) за комплект. Редовете се добавят заедно; празните се пропускат.</p>';
+	$rows_n = ( $p && ! empty( $bd[0] ) ) ? 3 : 5;
+	echo '<div class="pr-addrows">';
+	for ( $i = 0; $i < $rows_n; $i++ ) {
+		echo '<div class="pr-addrow"><label>Какво<input class="mfd-field" name="add_ref[' . $i . ']" list="pr-skus" maxlength="120" autocomplete="off"></label><label>Количество<input class="mfd-field pr-qty" name="add_qty[' . $i . ']" value="1" inputmode="decimal"></label></div>';
 	}
-	echo '</select></label><label>Количество<input class="mfd-field" name="add_qty" value="1" inputmode="decimal"></label></div>';
+	echo '</div>';
 
 	echo '<h2 class="mm-h2">Цена</h2><div class="mm-grid">';
 	$markup = $p ? (float) $p->markup_pct : 0.0;
