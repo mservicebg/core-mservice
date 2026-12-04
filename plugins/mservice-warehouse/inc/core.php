@@ -161,6 +161,42 @@ function wh_items_in( $location_id ) {
 	return (array) $wpdb->get_results( $wpdb->prepare( "SELECT i.* FROM $i i WHERE i.location_id=%d ORDER BY i.id DESC", (int) $location_id ) );
 }
 
+/** Къде стоят вариантите (variant_id => [[location_id, qty, unit], ...]); една заявка. */
+function wh_places_map( array $variant_ids ) {
+	global $wpdb;
+	$ids = array_values( array_filter( array_map( 'intval', $variant_ids ) ) );
+	if ( ! $ids ) {
+		return array();
+	}
+	$rows = (array) $wpdb->get_results( 'SELECT variant_id, location_id, qty, unit FROM ' . wh_table( 'items' ) . ' WHERE variant_id IN (' . implode( ',', $ids ) . ') ORDER BY id' );
+	$out  = array();
+	foreach ( $rows as $r ) {
+		$out[ (int) $r->variant_id ][] = array( (int) $r->location_id, null === $r->qty ? null : (float) $r->qty, (string) $r->unit );
+	}
+	return $out;
+}
+
+/** Слага (добавя към) материал в локация. Връща false при грешка в базата. */
+function wh_place_variant( $variant_id, $location_id, $qty, $unit = '' ) {
+	global $wpdb;
+	$t   = wh_table( 'items' );
+	$ex  = $wpdb->get_row( $wpdb->prepare( "SELECT id, qty FROM $t WHERE location_id=%d AND variant_id=%d LIMIT 1", (int) $location_id, (int) $variant_id ) );
+	if ( $ex ) {
+		$new = (float) $ex->qty + (float) $qty;
+		return false !== $wpdb->update( $t, array( 'qty' => number_format( $new, 4, '.', '' ) ), array( 'id' => (int) $ex->id ) );
+	}
+	return false !== $wpdb->insert( $t, array(
+		'location_id' => (int) $location_id,
+		'variant_id'  => (int) $variant_id,
+		'name'        => '',
+		'qty'         => number_format( (float) $qty, 4, '.', '' ),
+		'unit'        => mb_substr( (string) $unit, 0, 20 ),
+		'note'        => '',
+		'photo_id'    => 0,
+		'created_at'  => current_time( 'mysql' ),
+	) );
+}
+
 function wh_upload_photo( $field ) {
 	if ( empty( $_FILES[ $field ]['name'] ) ) {
 		return 0;

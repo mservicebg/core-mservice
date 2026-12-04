@@ -296,3 +296,76 @@ function wh_screen_scan() {
 	echo '<label class="wh-camname">Име на снимката (по желание)<input class="mfd-field" name="name" maxlength="190" placeholder="напр. Кабели"></label></form>';
 	echo '</div></div>';
 }
+
+
+/** „Прати в склад“: избираш материал + локация + количество; виждаш колко е разположено от наличността. */
+function wh_screen_place() {
+	wh_notice();
+	if ( ! wh_has_materials() ) {
+		echo '<div class="mfd-empty"><p>Нужен е плъгинът Материали.</p></div>';
+		return;
+	}
+	$all  = wh_locations_all();
+	$rows = mm_get_variant_rows( array( 'kind' => 'stock' ), 2000 );
+	if ( ! $all || ! $rows ) {
+		echo '<div class="mfd-empty"><p>' . ( $all ? 'Няма материали на склад.' : 'Първо създай локации в Склад.' ) . '</p></div>';
+		return;
+	}
+	$sel  = (int) wh_get( 'mm_variant', 0 );
+	$loc  = (int) wh_get( 'loc', 0 );
+	$opts = array();
+	foreach ( $rows as $r ) {
+		$opts[ (int) $r->id ] = $r->sku . ' · ' . $r->mname . ( '' !== $r->label ? ' · ' . $r->label : '' );
+	}
+	wh_form_open( 'wh_place' );
+	echo '<div class="mm-grid">';
+	echo '<label class="mm-wide">Материал' . wh_select( 'variant_id', $opts, $sel ) . '</label>';
+	echo '<label class="mm-wide">Къде го слагаш' . wh_select( 'location_id', wh_loc_options( $all ), $loc ) . '</label>';
+	echo '<label>Количество<input class="mfd-field" name="qty" inputmode="decimal" required></label>';
+	echo '</div><button class="mfd-btn" type="submit">Прати в склад</button></form>';
+	echo '<p class="mm-hint">Тук се записва само къде стои материалът. Общата наличност се променя в Материали → Движение.</p>';
+	if ( ! $sel ) {
+		return;
+	}
+	$map    = wh_places_map( array( $sel ) );
+	$places = isset( $map[ $sel ] ) ? $map[ $sel ] : array();
+	$total  = 0.0;
+	foreach ( $rows as $r ) {
+		if ( (int) $r->id === $sel ) {
+			$total = (float) $r->stock_qty;
+			$unit  = $r->base_unit;
+		}
+	}
+	$placed = 0.0;
+	echo '<h2 class="mm-h2">Къде е сега</h2>';
+	if ( ! $places ) {
+		echo '<p class="mm-hint">Още не е разположен никъде.</p>';
+	} else {
+		echo '<ul class="wh-list">';
+		foreach ( $places as $pl ) {
+			$placed += (float) $pl[1];
+			echo '<li><a href="' . esc_url( wh_url( 'browse', array( 'wh' => $pl[0] ) ) ) . '">' . esc_html( wh_path_text( $pl[0], $all ) ) . '</a> — ' . esc_html( null === $pl[1] ? '?' : mm_qty_fmt( $pl[1] ) . ' ' . $pl[2] ) . '</li>';
+		}
+		echo '</ul>';
+	}
+	$diff = $total - $placed;
+	echo '<p class="mm-hint">Наличност: ' . esc_html( mm_qty_fmt( $total ) ) . ' · разположено: ' . esc_html( mm_qty_fmt( $placed ) ) . ( abs( $diff ) > 0.00001 ? ' · <strong>' . ( $diff > 0 ? 'неразположени: ' : 'повече от наличността с: ' ) . esc_html( mm_qty_fmt( abs( $diff ) ) ) . '</strong>' : ' · всичко е разположено' ) . '</p>';
+}
+
+/** Кратък текст „къде е“ за списъка в Материали (за всички варианти с една заявка). */
+function wh_places_text_map( array $variant_ids ) {
+	$map = wh_places_map( $variant_ids );
+	if ( ! $map ) {
+		return array();
+	}
+	$all = wh_locations_all();
+	$out = array();
+	foreach ( $map as $vid => $pls ) {
+		$parts = array();
+		foreach ( $pls as $pl ) {
+			$parts[] = ( isset( $all[ $pl[0] ] ) ? wh_path_text( $pl[0], $all ) : '?' ) . ( null === $pl[1] ? '' : ' (' . mm_qty_fmt( $pl[1] ) . ')' );
+		}
+		$out[ $vid ] = $parts;
+	}
+	return $out;
+}

@@ -117,6 +117,7 @@ function mm_render_list( $kind ) {
 	if ( $admin && ! $svc_list && function_exists( 'ml_batch_button' ) ) {
 		echo '<p class="mm-act">' . ml_batch_button( 'mm' ) . '</p>';
 	}
+	$where = ( ! $svc_list && function_exists( 'wh_places_text_map' ) ) ? wh_places_text_map( wp_list_pluck( $rows, 'id' ) ) : array();
 	echo '<table class="mfd-table mm-table"><thead><tr><th></th><th>Материал</th><th>SKU</th><th>Категория</th><th>Доставчик</th><th class="num">Остатък</th><th class="num">Минимум</th><th class="num">Цена/ед.</th><th>' . ( function_exists( 'ml_pick_all' ) ? ml_pick_all( 'mm' ) : '' ) . '</th></tr></thead><tbody>';
 	foreach ( $rows as $r ) {
 		$low  = 'stock' === $r->kind && (float) $r->min_qty > 0 && (float) $r->stock_qty < (float) $r->min_qty;
@@ -124,7 +125,11 @@ function mm_render_list( $kind ) {
 		$name = $r->mname . ( '' !== $r->label ? ' · ' . $r->label : '' );
 		echo '<tr' . ( $low ? ' class="mm-low"' : '' ) . '>';
 		echo '<td>' . mm_thumb( $r->photo_id ? $r->photo_id : $r->mphoto, $name ) . '</td>';
-		echo '<td>' . esc_html( $name ) . '</td>';
+		echo '<td>' . esc_html( $name );
+		if ( ! $svc_list && function_exists( 'wh_places_text_map' ) ) {
+			echo '<div class="mm-hint">' . ( isset( $where[ (int) $r->id ] ) ? 'В склад: ' . esc_html( implode( '; ', $where[ (int) $r->id ] ) ) : 'Не е разположен в склад' ) . '</div>';
+		}
+		echo '</td>';
 		echo '<td><span class="mfd-badge">' . esc_html( $r->sku ) . '</span></td>';
 		echo '<td>' . esc_html( (string) $r->cname ) . '</td><td>' . esc_html( (string) $r->sname ) . '</td>';
 		$svc = 'service' === $r->kind;
@@ -134,6 +139,9 @@ function mm_render_list( $kind ) {
 		echo '<td class="mm-act">';
 		if ( $admin && ! $svc ) {
 			echo '<a href="' . esc_url( mm_url( 'move', array( 'mm_variant' => $r->id ) ) ) . '">Движение</a> ';
+			if ( function_exists( 'wh_url' ) ) {
+				echo '<a href="' . esc_url( wh_url( 'place', array( 'mm_variant' => $r->id ) ) ) . '">В склад</a> ';
+			}
 		}
 		if ( $admin && ! $svc && function_exists( 'ml_pick' ) ) {
 			echo ml_pick( array( 'title' => $r->mname, 'sub' => $r->label, 'text' => '', 'code' => 'MM' . str_pad( (string) (int) $r->id, 6, '0', STR_PAD_LEFT ) ), 'mm' ) . ' ';

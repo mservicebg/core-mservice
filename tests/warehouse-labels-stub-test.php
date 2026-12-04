@@ -24,12 +24,13 @@ class MemDB{public $prefix='wp_';public $insert_id=0;public $t=['locations'=>[],
   if(strpos($q,'FROM wp_wh_locations ORDER BY name')!==false){$r=array_values($this->t['locations']);usort($r,function($a,$b){return strcmp($a->name,$b->name);});return $r;}
   if(strpos($q,'GROUP BY location_id')!==false){$c=[];foreach($this->t['items'] as $i)$c[$i->location_id]=($c[$i->location_id]??0)+1;$o=[];foreach($c as $k=>$n)$o[]=(object)['location_id'=>$k,'n'=>$n];return $o;}
   if(preg_match('/FROM wp_wh_items i WHERE i.location_id=(\d+)/',$q,$m))return array_values(array_filter($this->t['items'],function($i)use($m){return $i->location_id==$m[1];}));
+  if(preg_match('/variant_id IN \(([\d,]+)\)/',$q,$m)){$ids=explode(',',$m[1]);return array_values(array_filter($this->t['items'],function($i)use($ids){return in_array((string)$i->variant_id,$ids,true);}));}
   return [];}
  function get_var($q){
   if(preg_match('/COUNT\(\*\) FROM wp_wh_items WHERE location_id=(\d+)/',$q,$m))return count(array_filter($this->t['items'],function($i)use($m){return $i->location_id==$m[1];}));
   if(preg_match('/SELECT location_id FROM wp_wh_items WHERE id=(\d+)/',$q,$m))return $this->t['items'][$m[1]]->location_id??0;
   return 0;}
- function get_row($q){return null;}
+ function get_row($q){if(preg_match('/SELECT id, qty FROM wp_wh_items WHERE location_id=(\d+) AND variant_id=(\d+)/',$q,$m)){foreach($this->t['items'] as $i)if((int)$i->location_id==$m[1]&&(int)$i->variant_id==$m[2])return $i;}return null;}
  function tn($tb){return preg_replace('/^wp_wh_/','',$tb);}
  function insert($tb,$d,$f=null){$n=$this->tn($tb);$this->insert_id=count($this->t[$n])+1;$o=(object)$d;$o->id=$this->insert_id;if($n=='items'){$o->m_name=null;}$this->t[$n][$o->id]=$o;return 1;}
  function update($tb,$d,$w,$f=null,$wf=null){$n=$this->tn($tb);foreach($d as $k=>$v)$this->t[$n][$w['id']]->$k=$v;return 1;}
@@ -76,7 +77,7 @@ $_POST=['id'=>'1'];call('wh_handle_delete_item'); t('item deleted',count($wpdb->
 $_POST=['id'=>'3'];$_POST['confirm']='';$u=call('wh_handle_delete_location'); t('delete needs confirm',strpos($u,'e_confirm')!==false);
 $_POST=['id'=>'3','confirm'=>'1'];call('wh_handle_delete_location'); t('empty location deleted',!isset($wpdb->t['locations'][3]));
 ob_start();$_GET=['wh'=>'2'];wh_screen_edit();$h=ob_get_clean(); t('edit screen',strpos($h,'wh_delete_location')!==false&&strpos($h,'Стелаж 1')!==false);
-$m=wh_register_module([]); t('module reg',$m[0]['slug']==='warehouse'&&count($m[0]['screens'])===4);
+$m=wh_register_module([]); t('module reg',$m[0]['slug']==='warehouse'&&count($m[0]['screens'])===5);
 $sc=[];foreach($m[0]['screens'] as $x)$sc[$x['slug']]=$x; t('scan screen hidden from menu',$sc['scan']['menu']===false&&$sc['edit']['menu']===false&&!isset($sc['browse']['menu']));
 
 // --- Скенер екран и камера
@@ -133,4 +134,20 @@ t('label text = parents only',wh_parent_path_text(3)==='Гараж › Стел�
 $pk=ml_pick(['title'=>'A"<b>','sub'=>'s','text'=>'','code'=>'MM1'],'wh'); t('pick escaped',strpos($pk,'<b>')===false&&strpos($pk,'class="ml-pick"')!==false&&strpos($pk,'data-group="wh"')!==false);
 t('pickall+batch',strpos(ml_pick_all('wh'),'ml-pickall')!==false&&strpos(ml_batch_button('wh'),'class="mfd-btn mm-alt ml-batch"')!==false);
 $_GET=['wh'=>'2'];ob_start();wh_screen_browse();$h=ob_get_clean();$_GET=[]; t('warehouse list has picks + batch button',substr_count($h,'class="ml-pick"')>=3&&strpos($h,'ml-batch')!==false&&strpos($h,'ml-pickall')!==false);
+
+// --- Прати в склад (материали)
+function mm_table($n){return 'wp_mm_'.$n;} function mm_qty_fmt($v){return rtrim(rtrim(number_format((float)$v,2,',',''),'0'),',');}
+function mm_get_variant_rows($f=[],$l=500){$r=[(object)['id'=>5,'sku'=>'MT0005','mname'=>'Тениска','label'=>'M','base_unit'=>'бр','stock_qty'=>20,'kind'=>'stock'],(object)['id'=>6,'sku'=>'MT0006','mname'=>'Чаша','label'=>'','base_unit'=>'бр','stock_qty'=>4,'kind'=>'stock']];if(!empty($f['id']))$r=array_values(array_filter($r,function($x)use($f){return $x->id==$f['id'];}));return $r;}
+$locs=array_keys($wpdb->t['locations']);$L=(int)$locs[0];$L2=(int)$locs[1];$n0=count($wpdb->t['items']);
+$_POST=['variant_id'=>'5','location_id'=>(string)$L,'qty'=>'8'];$u=call('wh_handle_place');
+t('place: new row',count($wpdb->t['items'])===$n0+1&&strpos($u,'placed')!==false);
+$_POST=['variant_id'=>'5','location_id'=>(string)$L,'qty'=>'2,5'];call('wh_handle_place');
+$row=end($wpdb->t['items']); t('place: same loc adds up, no duplicate row',count($wpdb->t['items'])===$n0+1&&abs((float)$row->qty-10.5)<0.001&&(int)$row->variant_id===5&&$row->unit==='бр');
+$_POST=['variant_id'=>'5','location_id'=>(string)$L2,'qty'=>'3'];call('wh_handle_place'); t('place: second location separate',count($wpdb->t['items'])===$n0+2);
+foreach([['5',(string)$L,'0'],['5',(string)$L,'-1'],['5',(string)$L,''],['99',(string)$L,'1'],['5','9999','1']] as $k=>$b){$_POST=['variant_id'=>$b[0],'location_id'=>$b[1],'qty'=>$b[2]];$u=call('wh_handle_place');t("place invalid $k",strpos($u,'e_place')!==false&&count($wpdb->t['items'])===$n0+2);}
+$map=wh_places_map([5,6]); t('places map',count($map[5])===2&&!isset($map[6])&&wh_places_map([])===[]);
+$tm=wh_places_text_map([5,6]); t('places text',count($tm[5])===2&&strpos($tm[5][0],'(10,5)')!==false);
+ob_start();$_GET=['mm_variant'=>'5'];wh_screen_place();$h=ob_get_clean();
+t('place screen: shows places + unplaced',strpos($h,'Къде е сега')!==false&&strpos($h,'разположено: 13,5')!==false&&strpos($h,'неразположени: 6,5')!==false);
+ob_start();$_GET=['mm_variant'=>'6'];wh_screen_place();$h=ob_get_clean(); t('place screen: not placed',strpos($h,'Още не е разположен')!==false);
 echo "ok=$ok bad=$bad\n";

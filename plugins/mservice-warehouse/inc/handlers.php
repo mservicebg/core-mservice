@@ -6,7 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-foreach ( array( 'save_location', 'bulk_locations', 'delete_location', 'save_item', 'quick_photo', 'move_item', 'delete_item' ) as $wh_a ) {
+foreach ( array( 'save_location', 'bulk_locations', 'delete_location', 'save_item', 'quick_photo', 'place', 'move_item', 'delete_item' ) as $wh_a ) {
 	add_action( 'admin_post_wh_' . $wh_a, 'wh_handle_' . $wh_a );
 }
 unset( $wh_a );
@@ -25,6 +25,8 @@ function wh_messages() {
 		'e_confirm' => 'Потвърдете изтриването с отметката.',
 		'e_sku'    => 'Няма материал с такъв SKU.',
 		'e_loc'    => 'Локацията не е намерена.',
+		'e_place'  => 'Избери материал, локация и количество над 0.',
+		'placed'   => 'Материалът е сложен в склада.',
 		'e_nophoto' => 'Не е получена снимка. Опитайте пак.',
 		'e_db'     => 'Записът не успя. Опитайте отново.',
 	);
@@ -285,4 +287,23 @@ function wh_handle_quick_photo() {
 		)
 	);
 	wh_back( 'browse', false === $ok ? 'e_db' : 'saved', array( 'wh' => $loc ) );
+}
+
+
+/** „Прати в склад“: записва къде е материал (не променя общата наличност в Материали). */
+function wh_handle_place() {
+	wh_guard( 'wh_place' );
+	if ( ! wh_has_materials() ) {
+		wh_back( 'browse', 'e_place' );
+	}
+	$vid = (int) wh_post( 'variant_id', 0 );
+	$loc = (int) wh_post( 'location_id', 0 );
+	$qty = wh_decimal( wh_post( 'qty' ) );
+	$all = wh_locations_all( true );
+	$row = $vid ? mm_get_variant_rows( array( 'id' => $vid, 'kind' => 'stock' ), 1 ) : array();
+	if ( ! $row || ! isset( $all[ $loc ] ) || null === $qty || $qty <= 0 ) {
+		wh_back( 'place', 'e_place', array( 'mm_variant' => $vid, 'loc' => $loc ) );
+	}
+	$ok = wh_place_variant( $vid, $loc, $qty, $row[0]->base_unit );
+	wh_back( 'place', $ok ? 'placed' : 'e_db', array( 'mm_variant' => $vid, 'loc' => $loc ) );
 }
