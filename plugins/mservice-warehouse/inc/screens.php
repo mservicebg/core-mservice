@@ -14,7 +14,11 @@ function wh_notice() {
 	$msgs = wh_messages();
 	foreach ( array( 'wh_ok' => 'ok', 'wh_err' => 'err' ) as $key => $kind ) {
 		$code = sanitize_key( wh_get( $key ) );
-		if ( $code && isset( $msgs[ $code ] ) ) {
+		if ( 'bulk' === $code && 'ok' === $kind ) {
+			$n = (int) wh_get( 'wh_n', 0 );
+			$k = (int) wh_get( 'wh_s', 0 );
+			echo '<div class="mfd-alert mm-ok" role="status">Добавени: ' . $n . ( $k ? '. Пропуснати (вече съществуват): ' . $k : '' ) . '.</div>';
+		} elseif ( $code && isset( $msgs[ $code ] ) ) {
 			echo '<div class="mfd-alert ' . ( 'err' === $kind ? 'mfd-alert-err' : 'mm-ok' ) . '" role="status">' . esc_html( $msgs[ $code ] ) . '</div>';
 		}
 	}
@@ -122,6 +126,16 @@ function wh_screen_browse() {
 	echo '<label class="mm-wide">Описание<input class="mfd-field" name="note" maxlength="500"></label>';
 	echo '<label>Снимка (от телефона)<input class="mfd-field" type="file" name="photo" accept="image/*"></label></div>';
 	echo '<button class="mfd-btn" type="submit">Добави</button></form></details>';
+
+	echo '<details class="mfd-details"><summary>Добави няколко наведнъж (А1, А2, А3…)</summary>';
+	wh_form_open( 'wh_bulk_locations' );
+	echo '<input type="hidden" name="parent_id" value="' . (int) $cur . '"><div class="mm-grid">';
+	echo '<label>Префикс<input class="mfd-field" name="prefix" required maxlength="40" value="' . esc_attr( $cur ? $all[ $cur ]->name : '' ) . '" placeholder="напр. А"></label>';
+	echo '<label>Започни от номер<input class="mfd-field" name="start" value="1" inputmode="numeric"></label>';
+	echo '<label>Колко<input class="mfd-field" name="count" value="10" inputmode="numeric"></label>';
+	echo '<label>Вид' . wh_select( 'kind', wh_kinds(), 'box' ) . '</label></div>';
+	echo '<button class="mfd-btn" type="submit">Създай</button></form>';
+	echo '<p class="mm-hint">Пример: префикс „А“, от 1, колко 10 → А1 … А10 в ' . ( $cur ? '„' . esc_html( $all[ $cur ]->name ) . '“' : 'най-горното ниво' ) . '. Имена, които вече съществуват на това място, се пропускат.</p></details>';
 
 	if ( ! $cur ) {
 		return;

@@ -97,4 +97,18 @@ t('qz sign rejects tamper',openssl_verify('hellx',base64_decode($sig),openssl_pk
 $info=openssl_x509_parse($k['cert']); t('cert CN is host',$info['subject']['CN']==='x'&&$info['validTo_time_t']>time()+86400*3000);
 $_POST=['mode'=>'qz','lang'=>'epl'];call('ml_handle_save_printer');
 ob_start();ml_footer_data();$f=ob_get_clean(); t('footer has sign urls',strpos($f,'ml_qz_sign')!==false&&strpos($f,'nonce123')!==false);
+
+// няколко локации наведнъж
+t('bulk names',wh_bulk_names('А',1,3)===['А1','А2','А3']);
+$_POST=['parent_id'=>'2','prefix'=>'А','start'=>'1','count'=>'3','kind'=>'box'];$u=call('wh_handle_bulk_locations');
+$kids=array_values(array_filter(wh_locations_all(true),function($r){return (int)$r->parent_id===2&&$r->kind==='box'&&preg_match('/^А\d+$/u',$r->name);}));
+t('bulk created A1..A3',count($kids)===3&&$kids[0]->name==='А1'&&$kids[2]->name==='А3'&&strpos($u,'wh_n=3')!==false&&strpos($u,'wh_s=0')!==false);
+$u=call('wh_handle_bulk_locations'); $n2=count(wh_locations_all(true)); t('bulk again skips existing',strpos($u,'wh_n=0')!==false&&strpos($u,'wh_s=3')!==false);
+$_POST=['parent_id'=>'2','prefix'=>'А','start'=>'10','count'=>'1','kind'=>'box'];call('wh_handle_bulk_locations');
+$names=array_values(array_map(function($r){return $r->name;},array_filter(wh_locations_all(true),function($r){return (int)$r->parent_id===2&&preg_match('/^А\d+$/u',$r->name);}))); t('natural order A1,A2,A3,A10',$names===['А1','А2','А3','А10']);
+foreach([['prefix'=>'','start'=>'1','count'=>'3'],['prefix'=>'А','start'=>'x','count'=>'3'],['prefix'=>'А','start'=>'1','count'=>'101'],['prefix'=>'А','start'=>'1','count'=>'0'],['prefix'=>'А','start'=>'10000','count'=>'1']] as $i=>$bd_){$_POST=array_merge(["parent_id"=>"2","kind"=>"box"],$bd_);$u=call('wh_handle_bulk_locations');t("bulk invalid $i",strpos($u,'e_bulk')!==false);}
+$_POST=['parent_id'=>'999','prefix'=>'А','start'=>'1','count'=>'2'];$u=call('wh_handle_bulk_locations'); t('bulk bad parent',strpos($u,'e_parent')!==false);
+$_POST=['parent_id'=>'0','prefix'=>'Р','start'=>'1','count'=>'2','kind'=>'rack'];call('wh_handle_bulk_locations'); t('bulk at top level',isset(array_column(array_map(function($r){return (array)$r;},wh_locations_all(true)),'name','id')[7])||count(wh_locations_all(true))>=9);
+$_GET=['wh'=>'2','wh_ok'=>'bulk','wh_n'=>'3','wh_s'=>'1'];ob_start();wh_screen_browse();$h=ob_get_clean(); t('browse shows bulk form+notice',strpos($h,'Добави няколко наведнъж')!==false&&strpos($h,'Добавени: 3. Пропуснати (вече съществуват): 1.')!==false&&strpos($h,'name="prefix"')!==false&&strpos($h,'value="Стелаж 1"')!==false);
+$_GET=[];
 echo "ok=$ok bad=$bad\n";

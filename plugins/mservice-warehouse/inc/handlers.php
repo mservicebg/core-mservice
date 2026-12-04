@@ -6,7 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-foreach ( array( 'save_location', 'delete_location', 'save_item', 'move_item', 'delete_item' ) as $wh_a ) {
+foreach ( array( 'save_location', 'bulk_locations', 'delete_location', 'save_item', 'move_item', 'delete_item' ) as $wh_a ) {
 	add_action( 'admin_post_wh_' . $wh_a, 'wh_handle_' . $wh_a );
 }
 unset( $wh_a );
@@ -18,6 +18,7 @@ function wh_messages() {
 		'moved'    => 'Преместено.',
 		'e_perm'   => 'Нямате право за това действие.',
 		'e_name'   => 'Попълнете име.',
+		'e_bulk'   => 'Невалидни данни: префикс, начален номер (0–9999) и брой (1–100).',
 		'e_parent' => 'Невалидна родителска локация.',
 		'e_photo'  => 'Снимката не е приета (jpg, png или webp, до 10 МБ).',
 		'e_used'   => 'Локацията има под-локации или съдържание. Първо ги преместете или изтрийте.',
@@ -194,4 +195,56 @@ function wh_handle_delete_item() {
 	$from = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT location_id FROM ' . wh_table( 'items' ) . ' WHERE id=%d', $id ) );
 	$ok   = $wpdb->delete( wh_table( 'items' ), array( 'id' => $id ), array( '%d' ) );
 	wh_back( 'browse', false === $ok ? 'e_db' : 'deleted', $from ? array( 'wh' => $from ) : array() );
+}
+
+
+/** Няколко локации наведнъж с автоматични имена: префикс + номер (А1, А2, А3…). Съществуващите имена в същото място се пропускат. */
+function wh_bulk_names( $prefix, $start, $count ) {
+	$out = array();
+	for ( $i = 0; $i < $count; $i++ ) {
+		$out[] = $prefix . ( $start + $i );
+	}
+	return $out;
+}
+
+function wh_handle_bulk_locations() {
+	global $wpdb;
+	wh_guard( 'wh_bulk_locations' );
+	$parent = (int) wh_post( 'parent_id', 0 );
+	$back   = $parent ? array( 'wh' => $parent ) : array();
+	$all    = wh_locations_all( true );
+	if ( $parent && ! isset( $all[ $parent ] ) ) {
+		wh_back( 'browse', 'e_parent' );
+	}
+	$prefix = mb_substr( wh_post_text( 'prefix' ), 0, 40 );
+	$start  = wh_post( 'start', '1' );
+	$count  = wh_post( 'count', '' );
+	if ( '' === $prefix || ! ctype_digit( (string) $start ) || ! ctype_digit( (string) $count ) || (int) $start > 9999 || (int) $count < 1 || (int) $count > 100 ) {
+		wh_back( 'browse', 'e_bulk', $back );
+	}
+	$kind  = wh_post_text( 'kind' );
+	$kinds = wh_kinds();
+	if ( ! isset( $kinds[ $kind ] ) ) {
+		$kind = 'box';
+	}
+	$have = array();
+	foreach ( $all as $r ) {
+		if ( (int) $r->parent_id === $parent ) {
+			$have[ mb_strtolower( $r->name ) ] = true;
+		}
+	}
+	$added   = 0;
+	$skipped = 0;
+	foreach ( wh_bulk_names( $prefix, (int) $start, (int) $count ) as $name ) {
+		if ( isset( $have[ mb_strtolower( $name ) ] ) ) {
+			$skipped++;
+			continue;
+		}
+		$ok = $wpdb->insert( wh_table( 'locations' ), array( 'parent_id' => $parent, 'kind' => $kind, 'name' => mb_substr( $name, 0, 190 ), 'note' => '', 'active' => 1, 'created_at' => current_time( 'mysql' ) ) );
+		if ( false === $ok ) {
+			wh_back( 'browse', 'e_db', $back );
+		}
+		$added++;
+	}
+	wh_back( 'browse', 'bulk', array_merge( $back, array( 'wh_n' => $added, 'wh_s' => $skipped ) ) );
 }

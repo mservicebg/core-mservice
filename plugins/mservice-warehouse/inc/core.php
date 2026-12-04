@@ -80,6 +80,10 @@ function wh_locations_all( $refresh = false ) {
 		foreach ( (array) $wpdb->get_results( 'SELECT * FROM ' . wh_table( 'locations' ) . ' ORDER BY name' ) as $r ) {
 			$cache[ (int) $r->id ] = $r;
 		}
+		// Естествена подредба: А1, А2, … А10 (не А1, А10, А2).
+		uasort( $cache, function ( $a, $b ) {
+			return strnatcasecmp( $a->name, $b->name );
+		} );
 	}
 	return $cache;
 }
