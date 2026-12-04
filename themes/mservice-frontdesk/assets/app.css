@@ -51,3 +51,14 @@ a.mfd-card:hover{border-color:var(--acc)}
 
 .mfd-install{margin:10px 10px 0;width:calc(100% - 20px)}.mfd-install[hidden]{display:none}
 .mfd-content{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+
+/* Меню: акордеон и любими */
+.mfd-sec{margin:14px 10px 2px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}.mfd-sec[hidden]{display:none}
+.mfd-mod summary{list-style:none;cursor:pointer;margin-top:0;font-size:15px;text-transform:none;letter-spacing:0;color:var(--ink);padding:9px 10px;border-radius:8px;display:flex;align-items:center;gap:10px}
+.mfd-mod summary::-webkit-details-marker{display:none}
+.mfd-mod summary:hover{background:var(--bg)}
+.mfd-gt{flex:1;min-width:0}
+.mfd-chev{color:var(--mute);transition:transform .15s}.mfd-mod[open] .mfd-chev{transform:rotate(180deg)}
+.mfd-star{background:transparent;border:0;color:var(--mute);font-size:17px;line-height:1;cursor:pointer;padding:4px 6px;border-radius:6px}
+.mfd-star:hover{background:var(--surf)}.mfd-star.is-fav{color:var(--acc)}
+.mfd-subs{display:flex;flex-direction:column;gap:2px;margin-bottom:4px}

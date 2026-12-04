@@ -90,22 +90,9 @@ function mfd_shell( $title, $content, array $modules, $active ) {
 <div class="mfd-layout">
 	<aside class="mfd-side" id="mfd-side">
 		<div class="mfd-brand">Mservice <span>Frontdesk</span></div>
-		<nav class="mfd-nav" aria-label="Основно меню">
+		<nav class="mfd-nav" aria-label="Основно меню" data-fav-url="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-nonce="<?php echo esc_attr( wp_create_nonce( 'mfd_fav' ) ); ?>">
 			<a href="<?php echo esc_url( home_url( '/' ) ); ?>" class="<?php echo 'dashboard' === $active ? 'is-on' : ''; ?>"><i>⌂</i>Табло</a>
-			<?php foreach ( $modules as $m ) :
-				if ( ! current_user_can( $m['capability'] ) ) {
-					continue;
-				}
-				?>
-				<div class="mfd-group"><i><?php echo esc_html( $m['icon'] ); ?></i><?php echo esc_html( $m['title'] ); ?></div>
-				<?php foreach ( $m['screens'] as $s ) :
-					if ( '' !== $s['capability'] && ! current_user_can( $s['capability'] ) ) {
-						continue;
-					}
-					?>
-					<a class="sub <?php echo $active === $m['slug'] . '/' . $s['slug'] ? 'is-on' : ''; ?>" href="<?php echo esc_url( mfd_url( $m['slug'], $s['slug'] ) ); ?>"><?php echo esc_html( $s['title'] ); ?></a>
-				<?php endforeach; ?>
-			<?php endforeach; ?>
+			<?php echo mfd_nav_modules_html( $modules, $active, mfd_fav_get( get_current_user_id() ) ); // phpcs:ignore WordPress.Security.EscapeOutput ?>
 			<a href="<?php echo esc_url( mfd_url( 'frontdesk', 'modules' ) ); ?>" class="<?php echo 'modules' === $active ? 'is-on' : ''; ?>"><i>▦</i>Модули</a>
 			<?php if ( current_user_can( 'manage_options' ) ) : ?>
 				<a href="<?php echo esc_url( admin_url() ); ?>"><i>⚙</i>WP админ</a>

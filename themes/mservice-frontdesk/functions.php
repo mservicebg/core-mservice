@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MFD_VERSION', '0.2.0' );
+define( 'MFD_VERSION', '0.3.0' );
 define( 'MFD_DIR', get_template_directory() );
 define( 'MFD_URI', get_template_directory_uri() );
 
@@ -18,6 +18,7 @@ require_once MFD_DIR . '/inc/modules.php';
 require_once MFD_DIR . '/inc/router.php';
 require_once MFD_DIR . '/inc/render.php';
 require_once MFD_DIR . '/inc/pwa.php';
+require_once MFD_DIR . '/inc/nav.php';
 
 add_action( 'after_setup_theme', 'mfd_setup' );
 add_action( 'after_switch_theme', 'mfd_on_activate' );

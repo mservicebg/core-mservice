@@ -22,6 +22,9 @@ require ''.__DIR__.'/../themes/mservice-frontdesk/inc/router.php';
 require ''.__DIR__.'/../themes/mservice-frontdesk/inc/render.php';
 if(!function_exists('get_template_directory_uri')){function get_template_directory_uri(){return 'https://x/t';}} if(!function_exists('trailingslashit')){function trailingslashit($s){return rtrim($s,'/').'/';}}
 require ''.__DIR__.'/../themes/mservice-frontdesk/inc/pwa.php';
+function esc_attr($s){return htmlspecialchars((string)$s,ENT_QUOTES);} function wp_create_nonce($a){return 'nn';} function get_current_user_id(){return 7;}
+$GLOBALS['UM']=[]; function get_user_meta($u,$k,$s=false){return $GLOBALS['UM'][$u][$k]??'';} function update_user_meta($u,$k,$v){$GLOBALS['UM'][$u][$k]=$v;return true;}
+require ''.__DIR__.'/../themes/mservice-frontdesk/inc/nav.php';
 $ok=0;$bad=0; function t($n,$c){global $ok,$bad; if($c){$ok++;}else{$bad++;echo "FAIL: $n\n";}}
 function disp(){ ob_start(); try{ mfd_dispatch(); }catch(Exception $e){ ob_end_clean(); return 'EXC:'.$e->getMessage(); } return ob_get_clean(); }
 
@@ -106,4 +109,20 @@ $GLOBALS['qv']=['mfd_module'=>'frontdesk','mfd_screen'=>'modules']; $o=disp(); t
 t('modules page problems', strpos($o,'няма нито един валиден екран')!==false);
 t('security headers', isset(mfd_security_headers()['X-Frame-Options']));
 t('robots', strpos(mfd_robots_txt(),'Disallow: /')!==false && mfd_robots([])['noindex']===true);
+
+// --- меню: акордеон и любими
+$GLOBALS['caps']=['mfd_use','manage_options','read'];
+$mods=[['slug'=>'a','title'=>'Алфа','icon'=>'A','capability'=>'read','screens'=>[['slug'=>'s1','title'=>'Екран 1','capability'=>''],['slug'=>'s2','title'=>'Таен','capability'=>'nope']]],
+ ['slug'=>'b','title'=>'Бета','icon'=>'B','capability'=>'read','screens'=>[['slug'=>'s','title'=>'Б екран','capability'=>'']]],
+ ['slug'=>'c','title'=>'Скрит','icon'=>'C','capability'=>'nope','screens'=>[['slug'=>'s','title'=>'x','capability'=>'']]]];
+t('fav toggle on',mfd_fav_toggle([],'a',true)===['a']&&mfd_fav_toggle(['a','b'],'a',true)===['b','a']);
+t('fav toggle off',mfd_fav_toggle(['a','b'],'a',false)===['b']);
+list($f,$r)=mfd_nav_split($mods,['b']); t('split',count($f)===1&&$f[0]['slug']==='b'&&count($r)===2);
+$h=mfd_nav_modules_html($mods,'b/s',['b']);
+t('nav accordion open active',strpos($h,'data-mod="b" data-order="1" open')!==false&&strpos($h,'data-mod="a" data-order="0" open')===false);
+t('nav fav first',strpos($h,'id="mfd-fav"')<strpos($h,'data-mod="b"')&&strpos($h,'data-mod="b"')<strpos($h,'id="mfd-rest"')&&strpos($h,'is-fav')!==false);
+t('nav hides forbidden',strpos($h,'Таен')===false&&strpos($h,'Скрит')===false&&strpos($h,'Екран 1')!==false);
+t('nav name attr exclusive',substr_count($h,'name="mfd-acc"')===2);
+$h0=mfd_nav_modules_html($mods,'',[]); t('no favs: headings hidden',strpos($h0,'id="mfd-fav-h" hidden')!==false&&strpos($h0,'id="mfd-rest-h" hidden')!==false);
+$GLOBALS['UM'][7]['mfd_fav_modules']=['b','zzz']; t('fav get',mfd_fav_get(7)===['b','zzz']);
 echo "ok=$ok bad=$bad\n";
