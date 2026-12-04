@@ -108,10 +108,14 @@ function wh_screen_browse() {
 	echo '<h2 class="mm-h2">' . ( $cur ? 'Под-локации' : 'Локации' ) . '</h2>';
 	if ( $kids ) {
 		$kinds = wh_kinds();
-		echo '<table class="mfd-table mm-table"><thead><tr><th></th><th>Име</th><th>Вид</th><th class="num">Под-локации</th><th class="num">Съдържание</th></tr></thead><tbody>';
+		if ( function_exists( 'ml_batch_button' ) ) {
+			echo '<p class="mm-act">' . ml_batch_button( 'wh' ) . '</p>';
+		}
+		echo '<table class="mfd-table mm-table"><thead><tr><th>' . ( function_exists( 'ml_pick_all' ) ? ml_pick_all( 'wh' ) : '' ) . '</th><th>Име</th><th>Вид</th><th class="num">Под-локации</th><th class="num">Съдържание</th></tr></thead><tbody>';
 		foreach ( $kids as $k ) {
-			$sub = count( wh_descendants( $k->id, $all ) );
-			echo '<tr><td>' . wh_thumb( $k->photo_id, $k->name ) . '</td><td><a href="' . esc_url( wh_url( 'browse', array( 'wh' => (int) $k->id ) ) ) . '">' . esc_html( $k->name ) . '</a></td><td>' . esc_html( isset( $kinds[ $k->kind ] ) ? $kinds[ $k->kind ] : '' ) . '</td><td class="num">' . (int) $sub . '</td><td class="num">' . (int) ( isset( $counts[ (int) $k->id ] ) ? $counts[ (int) $k->id ] : 0 ) . '</td></tr>';
+			$sub  = count( wh_descendants( $k->id, $all ) );
+			$pick = function_exists( 'ml_pick' ) ? ml_pick( array( 'title' => $k->name, 'sub' => isset( $kinds[ $k->kind ] ) ? $kinds[ $k->kind ] : '', 'text' => wh_parent_path_text( $k->id, $all ), 'code' => wh_url( 'browse', array( 'wh' => (int) $k->id ) ) ), 'wh' ) : '';
+			echo '<tr><td>' . $pick . ' ' . wh_thumb( $k->photo_id, $k->name ) . '</td><td><a href="' . esc_url( wh_url( 'browse', array( 'wh' => (int) $k->id ) ) ) . '">' . esc_html( $k->name ) . '</a></td><td>' . esc_html( isset( $kinds[ $k->kind ] ) ? $kinds[ $k->kind ] : '' ) . '</td><td class="num">' . (int) $sub . '</td><td class="num">' . (int) ( isset( $counts[ (int) $k->id ] ) ? $counts[ (int) $k->id ] : 0 ) . '</td></tr>';
 		}
 		echo '</tbody></table>';
 	} else {

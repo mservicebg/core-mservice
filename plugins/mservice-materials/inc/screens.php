@@ -114,7 +114,10 @@ function mm_render_list( $kind ) {
 		mm_form_open( 'mm_delete_samples' );
 		echo '<button class="mfd-btn mm-alt" type="submit" onclick="return confirm(\'Да се изтрият ли примерните материали със записите им?\')">Изтрий примерните материали</button></form>';
 	}
-	echo '<table class="mfd-table mm-table"><thead><tr><th></th><th>Материал</th><th>SKU</th><th>Категория</th><th>Доставчик</th><th class="num">Остатък</th><th class="num">Минимум</th><th class="num">Цена/ед.</th><th></th></tr></thead><tbody>';
+	if ( $admin && ! $svc_list && function_exists( 'ml_batch_button' ) ) {
+		echo '<p class="mm-act">' . ml_batch_button( 'mm' ) . '</p>';
+	}
+	echo '<table class="mfd-table mm-table"><thead><tr><th></th><th>Материал</th><th>SKU</th><th>Категория</th><th>Доставчик</th><th class="num">Остатък</th><th class="num">Минимум</th><th class="num">Цена/ед.</th><th>' . ( function_exists( 'ml_pick_all' ) ? ml_pick_all( 'mm' ) : '' ) . '</th></tr></thead><tbody>';
 	foreach ( $rows as $r ) {
 		$low  = 'stock' === $r->kind && (float) $r->min_qty > 0 && (float) $r->stock_qty < (float) $r->min_qty;
 		$cost = mm_variant_unit_cost( $r );
@@ -131,6 +134,9 @@ function mm_render_list( $kind ) {
 		echo '<td class="mm-act">';
 		if ( $admin && ! $svc ) {
 			echo '<a href="' . esc_url( mm_url( 'move', array( 'mm_variant' => $r->id ) ) ) . '">Движение</a> ';
+		}
+		if ( $admin && ! $svc && function_exists( 'ml_pick' ) ) {
+			echo ml_pick( array( 'title' => $r->mname, 'sub' => $r->label, 'text' => '', 'code' => 'MM' . str_pad( (string) (int) $r->id, 6, '0', STR_PAD_LEFT ) ), 'mm' ) . ' ';
 		}
 		if ( $admin && ! $svc && function_exists( 'ml_button' ) ) {
 			echo ml_button( array( 'title' => $r->mname, 'sub' => $r->label, 'text' => '', 'code' => 'MM' . str_pad( (string) (int) $r->id, 6, '0', STR_PAD_LEFT ) ) ) . ' ';

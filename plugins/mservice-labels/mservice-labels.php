@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Labels
  * Description: Етикети за Mservice Frontdesk: шаблони (размер, QR или баркод, полета) и общ прозорец за печат. Другите модули добавят бутон „Етикет“ през ml_button().
- * Version: 0.2.7
+ * Version: 0.3.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ML_VERSION', '0.2.7' );
+define( 'ML_VERSION', '0.3.0' );
 define( 'ML_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ML_URI', plugin_dir_url( __FILE__ ) );
 
@@ -92,6 +92,32 @@ function ml_button( array $d, $label = 'Етикет' ) {
 		$clean[ $k ] = isset( $d[ $k ] ) ? mb_substr( (string) $d[ $k ], 0, 300 ) : '';
 	}
 	return '<a href="#" class="ml-open" data-ml="' . esc_attr( wp_json_encode( $clean ) ) . '">' . esc_html( $label ) . '</a>';
+}
+
+/** Отметка до ред за серия етикети (същите данни като ml_button). */
+function ml_pick( array $d, $group ) {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return '';
+	}
+	$clean = array();
+	foreach ( array( 'title', 'sub', 'text', 'code' ) as $k ) {
+		$clean[ $k ] = isset( $d[ $k ] ) ? mb_substr( (string) $d[ $k ], 0, 300 ) : '';
+	}
+	return '<input type="checkbox" class="ml-pick" data-group="' . esc_attr( sanitize_key( $group ) ) . '" data-ml="' . esc_attr( wp_json_encode( $clean ) ) . '" aria-label="Избери за печат на етикет">';
+}
+
+function ml_pick_all( $group ) {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return '';
+	}
+	return '<input type="checkbox" class="ml-pickall" data-group="' . esc_attr( sanitize_key( $group ) ) . '" aria-label="Избери всички">';
+}
+
+function ml_batch_button( $group, $label = 'Печат на избраните етикети' ) {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return '';
+	}
+	return '<button type="button" class="mfd-btn mm-alt ml-batch" data-group="' . esc_attr( sanitize_key( $group ) ) . '" data-label="' . esc_attr( $label ) . '">' . esc_html( $label ) . '</button>';
 }
 
 function ml_register_module( $modules ) {

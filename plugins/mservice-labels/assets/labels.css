@@ -21,3 +21,5 @@
 	html,body{margin:0!important;padding:0!important;background:#fff!important}
 }
 .mfd-btn.mm-alt{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+
+.ml-items{width:100%;border-collapse:collapse;margin:8px 0}.ml-items td{padding:4px 6px;border-bottom:1px solid var(--line)}.ml-items td:last-child{width:90px}.ml-pick,.ml-pickall{width:18px;height:18px;cursor:pointer}

@@ -217,16 +217,23 @@
 		var arr = new Uint8Array(strBytes(text));
 		return qzConnect().then(function () { return qz.print(qz.configs.create(cfg.printer, { jobName: 'Mservice принтер' }), [{ type: 'raw', format: 'base64', data: toB64(arr) }]); });
 	}
-	function qzPrint(d, t, copies, cfg) {
+	function qzPrintMany(list, t, cfg) {
 		if (!cfg.printer) { return Promise.reject(new Error('Не е избран принтер — модул „Етикети“ → Принтер.')); }
-		var img = renderLabel(d, t, cfg.dpi, cfg.ox, cfg.oy, cfg.margin), bytes = buildJob(img, cfg, copies), arr = new Uint8Array(bytes);
+		var all = [];
+		list.forEach(function (it) {
+			if (it.n > 0) { var b = buildJob(renderLabel(it.d, t, cfg.dpi, cfg.ox, cfg.oy, cfg.margin), cfg, it.n); for (var k = 0; k < b.length; k++) { all.push(b[k]); } }
+		});
+		if (!all.length) { return Promise.reject(new Error('Няма етикети за печат.')); }
+		var arr = new Uint8Array(all);
 		return qzConnect().then(function () {
-			var conf = qz.configs.create(cfg.printer, { jobName: 'Mservice етикет' });
-			return qz.print(conf, [{ type: 'raw', format: 'base64', data: toB64(arr) }]);
+			return qz.print(qz.configs.create(cfg.printer, { jobName: 'Mservice етикети' }), [{ type: 'raw', format: 'base64', data: toB64(arr) }]);
 		});
 	}
+	function qzPrint(d, t, copies, cfg) { return qzPrintMany([{ d: d, n: copies }], t, cfg); }
 
 	function open(d) {
+		var batch = Array.isArray(d), items = batch ? d : [d];
+		d = items[0] || {};
 		var ts = templates();
 		if (!ts.length) { alert('Няма шаблони за етикети.'); return; }
 		var pcfg = printerCfg(), ov = document.createElement('div');
@@ -234,16 +241,24 @@
 		var last = store('ml_tpl'), idx = 0, i;
 		for (i = 0; i < ts.length; i++) { if (ts[i].id === last) { idx = i; } }
 		var opts = ts.map(function (t, k) { return '<option value="' + k + '">' + esc(t.name + ' (' + t.w + '×' + t.h + ' мм)') + '</option>'; }).join('');
-		ov.innerHTML = '<div class="ml-box" role="dialog" aria-label="Печат на етикет"><h3>' + esc('Етикет: ' + (d.title || '') + (d.sub ? ' · ' + d.sub : '')) + '</h3>' +
+		ov.innerHTML = '<div class="ml-box" role="dialog" aria-label="Печат на етикет"><h3>' + esc(batch ? 'Етикети: ' + items.length + ' избрани' : 'Етикет: ' + (d.title || '') + (d.sub ? ' · ' + d.sub : '')) + '</h3>' +
 			'<div class="ml-form"><label>Шаблон<select class="mfd-field" id="ml-t">' + opts + '</select></label>' +
-			'<label>Брой<input class="mfd-field" id="ml-c" type="number" min="1" max="200" step="1" value="1"></label></div>' +
+			(batch ? '' : '<label>Брой<input class="mfd-field" id="ml-c" type="number" min="1" max="200" step="1" value="1"></label>') + '</div>' +
+			(batch ? '<table class="ml-items"><tbody>' + items.map(function (x, k) { return '<tr><td>' + esc((x.title || '') + (x.sub ? ' · ' + x.sub : '')) + '</td><td><input class="mfd-field ml-n" type="number" min="0" max="200" step="1" value="1" data-i="' + k + '" aria-label="Брой"></td></tr>'; }).join('') + '</tbody></table>' : '') +
 			'<div class="ml-prev" id="ml-p"></div><p class="mm-hint" id="ml-h"></p>' +
 			'<div class="ml-act">' + (pcfg.mode === 'qz' ? '<button class="mfd-btn" id="ml-direct" type="button">Печат на принтера</button> <button class="mfd-btn mm-alt" id="ml-print" type="button">Печат през браузъра</button>' : '<button class="mfd-btn" id="ml-print" type="button">Печат</button>') + ' <button class="mfd-btn mm-alt" id="ml-close" type="button">Затвори</button></div>' +
 			'<p class="mm-hint" id="ml-st" role="status"></p><p class="mm-hint">' + (pcfg.mode === 'qz' ? 'Директният печат ползва QZ Tray и принтера от модул „Етикети“ → Принтер.' : 'В прозореца за печат избери принтера и хартия с размера на етикета.') + ' Шаблоните се настройват в модул „Етикети“.</p></div>';
 		document.body.appendChild(ov);
-		var st = ov.querySelector('#ml-t'), sc = ov.querySelector('#ml-c'), pv = ov.querySelector('#ml-p'), hint = ov.querySelector('#ml-h');
+		var st = ov.querySelector('#ml-t'), sc = ov.querySelector('#ml-c') || { value: '1' }, pv = ov.querySelector('#ml-p'), hint = ov.querySelector('#ml-h');
 		st.value = String(idx);
 		function cur() { return ts[parseInt(st.value, 10) || 0]; }
+		function list() {
+			if (!batch) { return [{ d: d, n: Math.min(200, Math.max(1, parseInt(sc.value, 10) || 1)) }]; }
+			var out = [];
+			[].forEach.call(ov.querySelectorAll('.ml-n'), function (inp) { out.push({ d: items[parseInt(inp.getAttribute('data-i'), 10)], n: Math.min(200, Math.max(0, parseInt(inp.value, 10) || 0)) }); });
+			return out;
+		}
+		function total(l) { return l.reduce(function (a, x) { return a + x.n; }, 0); }
 		function draw() {
 			var t = cur();
 			pv.innerHTML = labelHtml(d, t);
@@ -259,13 +274,16 @@
 		var dir = ov.querySelector('#ml-direct');
 		if (dir) {
 			dir.addEventListener('click', function () {
-				var t = cur(), n = Math.min(200, Math.max(1, parseInt(sc.value, 10) || 1)), stat = ov.querySelector('#ml-st');
+				var t = cur(), l = list(), n = total(l), stat = ov.querySelector('#ml-st');
+				if (!n) { stat.textContent = 'Няма етикети за печат.'; return; }
+				if (n > 500) { stat.textContent = 'Най-много 500 етикета наведнъж.'; return; }
 				store('ml_tpl', t.id); dir.disabled = true; stat.textContent = 'Изпращане към принтера…';
-				qzPrint(d, t, n, pcfg).then(function () { stat.textContent = 'Изпратено: ' + n + ' бр.'; dir.disabled = false; }, function (e) { stat.textContent = 'Грешка: ' + (e && e.message ? e.message : e); dir.disabled = false; });
+				qzPrintMany(l, t, pcfg).then(function () { stat.textContent = 'Изпратено: ' + n + ' бр.'; dir.disabled = false; }, function (e) { stat.textContent = 'Грешка: ' + (e && e.message ? e.message : e); dir.disabled = false; });
 			});
 		}
 		ov.querySelector('#ml-print').addEventListener('click', function () {
-			var t = cur(), n = Math.min(200, Math.max(1, parseInt(sc.value, 10) || 1));
+			var t = cur(), l = list(), n = total(l);
+			if (!n || n > 500) { ov.querySelector('#ml-st').textContent = n ? 'Най-много 500 етикета наведнъж.' : 'Няма етикети за печат.'; return; }
 			store('ml_tpl', t.id);
 			var style = document.getElementById('ml-style');
 			if (!style) { style = document.createElement('style'); style.id = 'ml-style'; document.head.appendChild(style); }
@@ -273,13 +291,37 @@
 			var box = document.getElementById('ml-print-box');
 			if (!box) { box = document.createElement('div'); box.id = 'ml-print-box'; document.body.appendChild(box); }
 			var html = '', k;
-			for (k = 0; k < n; k++) { html += labelHtml(d, t); }
+			l.forEach(function (it) { for (k = 0; k < it.n; k++) { html += labelHtml(it.d, t); } });
 			box.innerHTML = html;
 			window.print();
 		});
 		draw();
 	}
-	window.MSLabels = { qzRaw: qzRaw, open: open, labelHtml: labelHtml, renderLabel: renderLabel, buildJob: buildJob, qzPrint: qzPrint };
+	document.addEventListener('click', function (e) {
+		var b = e.target.closest ? e.target.closest('button.ml-batch') : null;
+		if (!b) { return; }
+		var g = b.getAttribute('data-group'), picked = [];
+		[].forEach.call(document.querySelectorAll('input.ml-pick'), function (c) {
+			if (c.checked && c.getAttribute('data-group') === g) { try { picked.push(JSON.parse(c.getAttribute('data-ml') || '{}')); } catch (x) { /* ignore */ } }
+		});
+		if (!picked.length) { window.alert('Маркирайте поне един ред.'); return; }
+		open(picked);
+	});
+	function syncBatch(g) {
+		var n = 0;
+		[].forEach.call(document.querySelectorAll('input.ml-pick'), function (c) { if (c.checked && c.getAttribute('data-group') === g) { n++; } });
+		[].forEach.call(document.querySelectorAll('button.ml-batch'), function (b) { if (b.getAttribute('data-group') === g) { b.textContent = b.getAttribute('data-label') + (n ? ' (' + n + ')' : ''); } });
+	}
+	document.addEventListener('change', function (e) {
+		var c = e.target;
+		if (!c || !c.classList) { return; }
+		if (c.classList.contains('ml-pickall')) {
+			var g = c.getAttribute('data-group');
+			[].forEach.call(document.querySelectorAll('input.ml-pick'), function (x) { if (x.getAttribute('data-group') === g) { x.checked = c.checked; } });
+			syncBatch(g);
+		} else if (c.classList.contains('ml-pick')) { syncBatch(c.getAttribute('data-group')); }
+	});
+	window.MSLabels = { qzPrintMany: qzPrintMany, qzRaw: qzRaw, open: open, labelHtml: labelHtml, renderLabel: renderLabel, buildJob: buildJob, qzPrint: qzPrint };
 	function formCfg(f) {
 		var g = function (n) { return f.elements[n]; }, c = printerCfg();
 		['mode', 'lang', 'printer'].forEach(function (k) { c[k] = g(k).value; });

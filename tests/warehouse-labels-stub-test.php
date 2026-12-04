@@ -112,4 +112,7 @@ $_POST=['parent_id'=>'0','prefix'=>'Р','start'=>'1','count'=>'2','kind'=>'rack'
 $_GET=['wh'=>'2','wh_ok'=>'bulk','wh_n'=>'3','wh_s'=>'1'];ob_start();wh_screen_browse();$h=ob_get_clean(); t('browse shows bulk form+notice',strpos($h,'Добави няколко наведнъж')!==false&&strpos($h,'Добавени: 3. Пропуснати (вече съществуват): 1.')!==false&&strpos($h,'name="prefix"')!==false&&strpos($h,'value="Стелаж 1"')!==false);
 $_GET=[];
 t('label text = parents only',wh_parent_path_text(3)==='Гараж › Стелаж 1'&&wh_parent_path_text(1)==='');
+$pk=ml_pick(['title'=>'A"<b>','sub'=>'s','text'=>'','code'=>'MM1'],'wh'); t('pick escaped',strpos($pk,'<b>')===false&&strpos($pk,'class="ml-pick"')!==false&&strpos($pk,'data-group="wh"')!==false);
+t('pickall+batch',strpos(ml_pick_all('wh'),'ml-pickall')!==false&&strpos(ml_batch_button('wh'),'class="mfd-btn mm-alt ml-batch"')!==false);
+$_GET=['wh'=>'2'];ob_start();wh_screen_browse();$h=ob_get_clean();$_GET=[]; t('warehouse list has picks + batch button',substr_count($h,'class="ml-pick"')>=3&&strpos($h,'ml-batch')!==false&&strpos($h,'ml-pickall')!==false);
 echo "ok=$ok bad=$bad\n";
