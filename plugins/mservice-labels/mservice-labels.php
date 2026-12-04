@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Labels
  * Description: Етикети за Mservice Frontdesk: шаблони (размер, QR или баркод, полета) и общ прозорец за печат. Другите модули добавят бутон „Етикет“ през ml_button().
- * Version: 0.2.6
+ * Version: 0.2.7
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ML_VERSION', '0.2.6' );
+define( 'ML_VERSION', '0.2.7' );
 define( 'ML_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ML_URI', plugin_dir_url( __FILE__ ) );
 

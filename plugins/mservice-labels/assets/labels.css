@@ -20,3 +20,4 @@
 	#ml-print-box .ml-lbl:last-child{page-break-after:auto;break-after:auto}
 	html,body{margin:0!important;padding:0!important;background:#fff!important}
 }
+.mfd-btn.mm-alt{background:transparent;color:var(--acc);border:1px solid var(--acc)}
