@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Labels
  * Description: Етикети за Mservice Frontdesk: шаблони (размер, QR или баркод, полета) и общ прозорец за печат. Другите модули добавят бутон „Етикет“ през ml_button().
- * Version: 0.2.5
+ * Version: 0.2.6
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ML_VERSION', '0.2.5' );
+define( 'ML_VERSION', '0.2.6' );
 define( 'ML_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ML_URI', plugin_dir_url( __FILE__ ) );
 
@@ -305,7 +305,9 @@ function ml_screen_printer() {
 	echo '<li>Избери принтера, пусни „Тестов етикет“. Ако е отпечатан с обърнати цветове — включи „Обърни цветовете“. Ако излязат безсмислени символи — смени езика (EPL2 ↔ ZPL).</li>';
 	echo '<li>Калибрирай принтера за етикетите веднъж (Zebra Setup Utilities → Calibrate, или задръж Feed при включване), за да знае размера и процепа.</li>';
 	echo '</ol></details>';
-	echo '<p class="mm-hint">Заявките към QZ Tray са подписани със сертификата на този сайт, затова „Remember this decision“ работи: при първия печат маркирай го и натисни Allow.</p>';
+	echo '<h2 class="mm-h2">Без постоянни съобщения от QZ Tray</h2>';
+	echo '<p class="mm-hint">Заявките са подписани със сертификат на този сайт, но QZ Tray го приема за надежден само ако му го дадеш веднъж (иначе „Remember“ изключва „Allow“):</p>';
+	echo '<ol class="mm-hint"><li><a href="' . esc_url( admin_url( 'admin-post.php?action=ml_qz_cert&dl=1' ) ) . '">Свали сертификата (override.crt)</a></li><li>Копирай файла в папката на QZ Tray на компютъра с принтера (Windows: <code>C:\\Program Files\\QZ Tray\\</code>), с име точно <code>override.crt</code>.</li><li>Изключи QZ Tray (иконката до часовника → Exit) и го стартирай пак.</li><li>Печатай етикет: съобщението вече е без „Untrusted“ и можеш да маркираш „Remember this decision“ и да натиснеш Allow.</li></ol>';
 	echo '<form method="post" id="ml-pform" class="mm-form" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="ml_save_printer">';
 	wp_nonce_field( 'ml_save_printer' );
 	echo '<div class="mm-grid">';
@@ -423,6 +425,9 @@ function ml_handle_qz_cert() {
 	}
 	nocache_headers();
 	header( 'Content-Type: text/plain; charset=utf-8' );
+	if ( ! empty( $_GET['dl'] ) ) {
+		header( 'Content-Disposition: attachment; filename="override.crt"' );
+	}
 	echo $k['cert']; // phpcs:ignore WordPress.Security.EscapeOutput
 	exit;
 }
