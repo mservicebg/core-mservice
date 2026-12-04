@@ -6,7 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-foreach ( array( 'save_location', 'bulk_locations', 'delete_location', 'save_item', 'move_item', 'delete_item' ) as $wh_a ) {
+foreach ( array( 'save_location', 'bulk_locations', 'delete_location', 'save_item', 'quick_photo', 'move_item', 'delete_item' ) as $wh_a ) {
 	add_action( 'admin_post_wh_' . $wh_a, 'wh_handle_' . $wh_a );
 }
 unset( $wh_a );
@@ -25,6 +25,7 @@ function wh_messages() {
 		'e_confirm' => 'Потвърдете изтриването с отметката.',
 		'e_sku'    => 'Няма материал с такъв SKU.',
 		'e_loc'    => 'Локацията не е намерена.',
+		'e_nophoto' => 'Не е получена снимка. Опитайте пак.',
 		'e_db'     => 'Записът не успя. Опитайте отново.',
 	);
 }
@@ -247,4 +248,41 @@ function wh_handle_bulk_locations() {
 		$added++;
 	}
 	wh_back( 'browse', 'bulk', array_merge( $back, array( 'wh_n' => $added, 'wh_s' => $skipped ) ) );
+}
+
+
+/** Бърза снимка от камерата на телефона: нов запис в локацията със снимката (име по желание). */
+function wh_handle_quick_photo() {
+	global $wpdb;
+	wh_guard( 'wh_quick_photo' );
+	$loc = (int) wh_post( 'location_id', 0 );
+	$all = wh_locations_all( true );
+	if ( ! isset( $all[ $loc ] ) ) {
+		wh_back( 'browse', 'e_loc' );
+	}
+	$photo = wh_upload_photo( 'photo' );
+	if ( null === $photo ) {
+		wh_back( 'scan', 'e_photo', array( 'wh' => $loc ) );
+	}
+	if ( ! $photo ) {
+		wh_back( 'scan', 'e_nophoto', array( 'wh' => $loc ) );
+	}
+	$name = wh_post_text( 'name' );
+	if ( '' === $name ) {
+		$name = 'Снимка ' . wp_date( 'd.m H:i' );
+	}
+	$ok = $wpdb->insert(
+		wh_table( 'items' ),
+		array(
+			'location_id' => $loc,
+			'variant_id'  => 0,
+			'name'        => mb_substr( $name, 0, 190 ),
+			'qty'         => null,
+			'unit'        => '',
+			'note'        => '',
+			'photo_id'    => (int) $photo,
+			'created_at'  => current_time( 'mysql' ),
+		)
+	);
+	wh_back( 'browse', false === $ok ? 'e_db' : 'saved', array( 'wh' => $loc ) );
 }

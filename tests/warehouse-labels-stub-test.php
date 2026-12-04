@@ -76,7 +76,25 @@ $_POST=['id'=>'1'];call('wh_handle_delete_item'); t('item deleted',count($wpdb->
 $_POST=['id'=>'3'];$_POST['confirm']='';$u=call('wh_handle_delete_location'); t('delete needs confirm',strpos($u,'e_confirm')!==false);
 $_POST=['id'=>'3','confirm'=>'1'];call('wh_handle_delete_location'); t('empty location deleted',!isset($wpdb->t['locations'][3]));
 ob_start();$_GET=['wh'=>'2'];wh_screen_edit();$h=ob_get_clean(); t('edit screen',strpos($h,'wh_delete_location')!==false&&strpos($h,'Стелаж 1')!==false);
-$m=wh_register_module([]); t('module reg',$m[0]['slug']==='warehouse'&&count($m[0]['screens'])===3);
+$m=wh_register_module([]); t('module reg',$m[0]['slug']==='warehouse'&&count($m[0]['screens'])===4);
+$sc=[];foreach($m[0]['screens'] as $x)$sc[$x['slug']]=$x; t('scan screen hidden from menu',$sc['scan']['menu']===false&&$sc['edit']['menu']===false&&!isset($sc['browse']['menu']));
+
+// --- Скенер екран и камера
+function wp_date($f){return '04.12 10:15';} function wp_check_filetype_and_ext($t,$n,$m){return ['type'=>'image/jpeg'];} function media_handle_upload($f,$p){return 77;}
+$sid=(int)array_key_first($wpdb->t['locations']);
+ob_start();$_GET=['wh'=>(string)$sid];wh_screen_scan();$h=ob_get_clean();
+t('scan: Виж link',strpos($h,'Виж')!==false&&strpos($h,'wh='.$sid)!==false);
+t('scan: Добави link opens add form',strpos($h,'add=1')!==false);
+t('scan: camera input',strpos($h,'capture="environment"')!==false&&strpos($h,'accept="image/*"')!==false&&strpos($h,'name="photo"')!==false&&strpos($h,'wh_quick_photo')!==false);
+ob_start();$_GET=['wh'=>'9999'];wh_screen_scan();$h=ob_get_clean(); t('scan: unknown location',strpos($h,'не е намерена')!==false);
+t('scan url',strpos(wh_scan_url(5),'scan')!==false&&strpos(wh_scan_url(5),'wh=5')!==false);
+$n0=count($wpdb->t['items']);
+$_POST=['location_id'=>(string)$sid];$_FILES=[];$u=call('wh_handle_quick_photo'); t('quick photo: no file -> error',strpos($u,'e_nophoto')!==false&&count($wpdb->t['items'])===$n0);
+$_FILES=['photo'=>['name'=>'a.jpg','tmp_name'=>'/t','size'=>1000,'error'=>0]];$_POST=['location_id'=>(string)$sid];$u=call('wh_handle_quick_photo');
+$last=end($wpdb->t['items']); t('quick photo: item saved',count($wpdb->t['items'])===$n0+1&&$last->photo_id==77&&$last->name==='Снимка 04.12 10:15'&&(int)$last->location_id===$sid&&strpos($u,'saved')!==false);
+$_POST=['location_id'=>(string)$sid,'name'=>'Кабели'];$u=call('wh_handle_quick_photo'); $last=end($wpdb->t['items']); t('quick photo: custom name','Кабели'===$last->name);
+$_FILES=['photo'=>['name'=>'a.jpg','tmp_name'=>'/t','size'=>1000,'error'=>0]];$_POST=['location_id'=>'9999'];$u=call('wh_handle_quick_photo'); t('quick photo: bad location',strpos($u,'e_loc')!==false);
+$_FILES=[];
 
 // принтер (QZ Tray)
 $pr=ml_printer(); t('printer defaults',$pr['mode']==='browser'&&$pr['lang']==='epl'&&$pr['dpi']===203&&$pr['gap']===3.0);

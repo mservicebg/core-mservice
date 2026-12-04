@@ -130,4 +130,7 @@ t('fav screen link shown',strpos($h,'class="sub mfd-favscreen " data-key="a/s1"'
 t('fav forbidden screen hidden',strpos($h,'data-key="a/s2" data-order')===false||strpos($h,'mfd-favscreen " data-key="a/s2"')===false);
 t('fav screen row star on',strpos($h,'data-key="a/s1"')!==false&&preg_match('/data-key="a\/s1"[^>]*>.*?is-fav/s',$h)===1);
 t('fav heading visible with only screens',strpos(mfd_nav_modules_html($mods,'',['a/s1']),'id="mfd-fav-h" hidden')===false);
+$hm=mfd_normalize_modules([['slug'=>'h','title'=>'Скрит','screens'=>[['slug'=>'a','title'=>'Видим','callback'=>'strlen'],['slug'=>'b','title'=>'СкритЕкран','callback'=>'strlen','menu'=>false]]]]);
+t('menu flag kept',$hm['modules']['h']['screens']['a']['menu']===true&&$hm['modules']['h']['screens']['b']['menu']===false);
+$hh=mfd_nav_modules_html($hm['modules'],'',[]); t('hidden screen not in nav',strpos($hh,'СкритЕкран')===false&&strpos($hh,'Видим')!==false);
 echo "ok=$ok bad=$bad\n";

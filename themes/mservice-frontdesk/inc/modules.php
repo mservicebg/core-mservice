@@ -67,6 +67,7 @@ function mfd_normalize_modules( $raw ) {
 				'title'      => trim( wp_strip_all_tags( (string) ( $s['title'] ?? $sslug ) ) ),
 				'callback'   => $s['callback'],
 				'capability' => sanitize_key( (string) ( $s['capability'] ?? '' ) ),
+				'menu'       => ! isset( $s['menu'] ) || (bool) $s['menu'],
 			);
 		}
 		if ( ! $screens ) {

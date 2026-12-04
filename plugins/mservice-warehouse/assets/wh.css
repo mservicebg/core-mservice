@@ -34,3 +34,8 @@ tr.mm-low td{background:var(--err-bg)}
 .wh-crumbs{margin:12px 0}.wh-head{display:flex;gap:14px;align-items:flex-start;margin:8px 0}
 .wh-list{margin:6px 0 12px 18px}
 .mm-table form{display:inline-block;margin:2px 0}
+
+.wh-scan{max-width:520px}.wh-actions{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.wh-big{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:84px;font-size:20px;text-decoration:none;text-align:center;cursor:pointer}
+.wh-big small{font-size:13px;font-weight:400;opacity:.8}
+.wh-cam{display:flex;flex-direction:column;gap:10px}.wh-camname{display:flex;flex-direction:column;gap:4px;font-size:13px}

@@ -65,3 +65,9 @@
 	});
 })();
 
+
+(function () {
+	var f = document.querySelector('.wh-camfile');
+	if (!f) { return; }
+	f.addEventListener('change', function () { if (f.files && f.files.length) { f.form.submit(); } });
+})();

@@ -67,6 +67,11 @@ function wh_url( $screen = 'browse', array $args = array() ) {
 	return $args ? add_query_arg( $args, $base ) : $base;
 }
 
+/** Адрес, който е в QR кода на етикета: екран с избор „Виж / Добави / Камера“. */
+function wh_scan_url( $id ) {
+	return wh_url( 'scan', array( 'wh' => (int) $id ) );
+}
+
 function wh_loc_code( $id ) {
 	return 'WH' . str_pad( (string) (int) $id, 6, '0', STR_PAD_LEFT );
 }

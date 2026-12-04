@@ -62,7 +62,7 @@ function wh_label_button( $r, $all ) {
 			'title' => $r->name,
 			'sub'   => isset( $kinds[ $r->kind ] ) ? $kinds[ $r->kind ] : '',
 			'text'  => wh_parent_path_text( $r->id, $all ),
-			'code'  => wh_url( 'browse', array( 'wh' => (int) $r->id ) ),
+			'code'  => wh_scan_url( $r->id ),
 		)
 	);
 }
@@ -114,7 +114,7 @@ function wh_screen_browse() {
 		echo '<table class="mfd-table mm-table"><thead><tr><th>' . ( function_exists( 'ml_pick_all' ) ? ml_pick_all( 'wh' ) : '' ) . '</th><th>Име</th><th>Вид</th><th class="num">Под-локации</th><th class="num">Съдържание</th></tr></thead><tbody>';
 		foreach ( $kids as $k ) {
 			$sub  = count( wh_descendants( $k->id, $all ) );
-			$pick = function_exists( 'ml_pick' ) ? ml_pick( array( 'title' => $k->name, 'sub' => isset( $kinds[ $k->kind ] ) ? $kinds[ $k->kind ] : '', 'text' => wh_parent_path_text( $k->id, $all ), 'code' => wh_url( 'browse', array( 'wh' => (int) $k->id ) ) ), 'wh' ) : '';
+			$pick = function_exists( 'ml_pick' ) ? ml_pick( array( 'title' => $k->name, 'sub' => isset( $kinds[ $k->kind ] ) ? $kinds[ $k->kind ] : '', 'text' => wh_parent_path_text( $k->id, $all ), 'code' => wh_scan_url( $k->id ) ), 'wh' ) : '';
 			echo '<tr><td>' . $pick . ' ' . wh_thumb( $k->photo_id, $k->name ) . '</td><td><a href="' . esc_url( wh_url( 'browse', array( 'wh' => (int) $k->id ) ) ) . '">' . esc_html( $k->name ) . '</a></td><td>' . esc_html( isset( $kinds[ $k->kind ] ) ? $kinds[ $k->kind ] : '' ) . '</td><td class="num">' . (int) $sub . '</td><td class="num">' . (int) ( isset( $counts[ (int) $k->id ] ) ? $counts[ (int) $k->id ] : 0 ) . '</td></tr>';
 		}
 		echo '</tbody></table>';
@@ -168,7 +168,7 @@ function wh_screen_browse() {
 		echo '<div class="mfd-empty"><p>Празно. Добавете какво има в тази локация.</p></div>';
 	}
 
-	echo '<details class="mfd-details"><summary>Добави съдържание</summary>';
+	echo '<details class="mfd-details" id="wh-add"' . ( wh_get( 'add' ) ? ' open' : '' ) . '><summary>Добави съдържание</summary>';
 	wh_form_open( 'wh_save_item', true );
 	echo '<input type="hidden" name="location_id" value="' . (int) $cur . '"><div class="mm-grid">';
 	echo '<label>Име (свободен текст)<input class="mfd-field" name="name" maxlength="190" placeholder="напр. Коледна украса"></label>';
@@ -258,4 +258,41 @@ function wh_screen_edit() {
 	wh_form_open( 'wh_delete_location' );
 	echo '<input type="hidden" name="id" value="' . $id . '"><label class="mm-check"><input type="checkbox" name="confirm" value="1"> Потвърждавам изтриването</label> <button class="mfd-btn mm-danger" type="submit">Изтрий локацията</button></form>';
 	echo '<p class="mm-hint">Може само ако няма под-локации и съдържание.</p>';
+}
+
+
+/** Какво се отваря при сканиране на QR кода на локация: Виж / Добави / Камера. */
+function wh_screen_scan() {
+	global $wpdb;
+	wh_notice();
+	$all = wh_locations_all();
+	$id  = (int) wh_get( 'wh', 0 );
+	if ( ! $id || ! isset( $all[ $id ] ) ) {
+		echo '<div class="mfd-empty"><p>Локацията не е намерена. <a href="' . esc_url( wh_url( 'browse' ) ) . '">Към склада</a></p></div>';
+		return;
+	}
+	$r     = $all[ $id ];
+	$kinds = wh_kinds();
+	$n     = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . wh_table( 'items' ) . ' WHERE location_id=%d', $id ) );
+	$sub   = 0;
+	foreach ( $all as $c ) {
+		if ( (int) $c->parent_id === $id && (int) $c->active ) {
+			$sub++;
+		}
+	}
+	$parents = wh_parent_path_text( $id, $all );
+	echo '<div class="wh-scan"><h2 class="mm-h2">' . esc_html( $r->name ) . ' <span class="mfd-badge">' . esc_html( isset( $kinds[ $r->kind ] ) ? $kinds[ $r->kind ] : '' ) . '</span></h2>';
+	if ( '' !== $parents ) {
+		echo '<p class="mm-hint">' . esc_html( $parents ) . '</p>';
+	}
+	echo '<p class="mm-hint">Тук: ' . (int) $n . ' ' . ( 1 === $n ? 'запис' : 'записа' ) . ( $sub ? ', ' . (int) $sub . ' под-локации' : '' ) . '.</p>';
+	echo '<div class="wh-actions">';
+	echo '<a class="mfd-btn wh-big" href="' . esc_url( wh_url( 'browse', array( 'wh' => $id ) ) ) . '">Виж<small>какво има тук</small></a>';
+	echo '<a class="mfd-btn wh-big" href="' . esc_url( wh_url( 'browse', array( 'wh' => $id, 'add' => 1 ) ) . '#wh-add' ) . '">Добави<small>ново съдържание</small></a>';
+	echo '<form method="post" class="wh-cam" enctype="multipart/form-data" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="wh_quick_photo">';
+	wp_nonce_field( 'wh_quick_photo' );
+	echo '<input type="hidden" name="location_id" value="' . $id . '">';
+	echo '<label class="mfd-btn wh-big">Камера<small>снимай и запази тук</small><input type="file" name="photo" accept="image/*" capture="environment" class="wh-camfile" hidden></label>';
+	echo '<label class="wh-camname">Име на снимката (по желание)<input class="mfd-field" name="name" maxlength="190" placeholder="напр. Кабели"></label></form>';
+	echo '</div></div>';
 }

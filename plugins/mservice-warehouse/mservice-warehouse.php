@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Warehouse
  * Description: Организация на склада за Mservice Frontdesk: локации (място, стелаж, рафт, кутия) със снимки, какво има във всяка, търсене „къде е“ и QR етикети на локациите. Не води количества по локации: общото количество на материалите е в модул Материали.
- * Version: 0.3.0
+ * Version: 0.4.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WH_VERSION', '0.3.0' );
+define( 'WH_VERSION', '0.4.0' );
 define( 'WH_DB_VERSION', '1' );
 define( 'WH_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WH_URI', plugin_dir_url( __FILE__ ) );
@@ -36,7 +36,8 @@ function wh_register_module( $modules ) {
 		'screens' => array(
 			array( 'slug' => 'browse', 'title' => 'Локации', 'callback' => 'wh_screen_browse', 'capability' => 'manage_options' ),
 			array( 'slug' => 'search', 'title' => 'Къде е…', 'callback' => 'wh_screen_search', 'capability' => 'manage_options' ),
-			array( 'slug' => 'edit', 'title' => 'Редакция на локация', 'callback' => 'wh_screen_edit', 'capability' => 'manage_options' ),
+			array( 'slug' => 'edit', 'title' => 'Редакция на локация', 'callback' => 'wh_screen_edit', 'capability' => 'manage_options', 'menu' => false ),
+			array( 'slug' => 'scan', 'title' => 'Сканирана локация', 'callback' => 'wh_screen_scan', 'capability' => 'manage_options', 'menu' => false ),
 		),
 	);
 	return $modules;

@@ -43,7 +43,7 @@ function mfd_nav_module( array $m, $active, $is_fav, $order, array $favs = array
 	$out .= '<button type="button" class="mfd-star' . ( $is_fav ? ' is-fav' : '' ) . '" aria-pressed="' . ( $is_fav ? 'true' : 'false' ) . '" aria-label="Любим модул" title="Покажи модула най-отгоре">' . ( $is_fav ? '★' : '☆' ) . '</button>';
 	$out .= '<span class="mfd-chev" aria-hidden="true">▾</span></summary><div class="mfd-subs">';
 	foreach ( $m['screens'] as $s ) {
-		if ( '' !== $s['capability'] && ! current_user_can( $s['capability'] ) ) {
+		if ( ( '' !== $s['capability'] && ! current_user_can( $s['capability'] ) ) || ( isset( $s['menu'] ) && ! $s['menu'] ) ) {
 			continue;
 		}
 		$key  = $m['slug'] . '/' . $s['slug'];
