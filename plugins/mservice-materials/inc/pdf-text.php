@@ -44,8 +44,63 @@ final class MM_Pdf_Text {
 		return false === $u ? '?' : $u;
 	}
 
-	/** @return string[] страници; всяка е текст, като думите са разделени с интервал, а текстовите блокове - с нов ред. */
-	public static function pages( $file ) {
+	/** Шрифтове от речника /Font на страница или форма: име => array( ширина в шестнадесетични знаци, карта ). */
+	private static function font_maps( $dict, array $objs ) {
+		$maps = array();
+		preg_match_all( '/\/(F\d+)\s+(\d+) 0 R/', $dict, $fs, PREG_SET_ORDER );
+		foreach ( $fs as $r ) {
+			$fo = isset( $objs[ (int) $r[2] ] ) ? $objs[ (int) $r[2] ] : '';
+			if ( preg_match( '/\/ToUnicode\s+(\d+) 0 R/', $fo, $u ) && isset( $objs[ (int) $u[1] ] ) ) {
+				$w             = preg_match( '/\/Subtype\s*\/Type3\b/', $fo ) ? 2 : 4;
+				$maps[ $r[1] ] = array( $w, self::cmap( MM_Maxpen_Native::stream( $objs[ (int) $u[1] ] ), $w ) );
+			}
+		}
+		return $maps;
+	}
+
+	/** Текстови блокове (BT..ET) от един поток: array( text, size, x, y, form ). Шрифтът се следи и ВЪТРЕ в блока (Tf между Tj). */
+	private static function stream_runs( $s, array $maps, $form ) {
+		$page = array();
+		preg_match_all( '/\bBT\s+(.*?)\bET\b/s', $s, $bs );
+		foreach ( $bs[1] as $b ) {
+			$x = 0.0;
+			$y = 0.0;
+			if ( preg_match( '/(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+Tm/', $b, $tm ) ) {
+				$x = (float) $tm[5];
+				$y = (float) $tm[6];
+			}
+			$cur  = null;
+			$size = 0.0;
+			$t    = '';
+			preg_match_all( '/\/(F\d+)\s+([\d.]+)\s+Tf|<([0-9A-Fa-f]+)>\s*Tj\b/', $b, $ops, PREG_SET_ORDER );
+			foreach ( $ops as $op ) {
+				if ( '' !== $op[1] ) {
+					$cur = $op[1];
+					if ( 0.0 === $size ) {
+						$size = (float) $op[2];
+					}
+					continue;
+				}
+				if ( null === $cur || ! isset( $maps[ $cur ] ) ) {
+					continue;
+				}
+				list( $w, $map ) = $maps[ $cur ];
+				foreach ( str_split( $op[3], $w ) as $ch ) {
+					$t .= isset( $map[ hexdec( $ch ) ] ) ? $map[ hexdec( $ch ) ] : '';
+				}
+			}
+			$page[] = array( $t, $size, $x, $y, $form );
+		}
+		return $page;
+	}
+
+	/**
+	 * Текстови блокове по страници, В РЕДА НА ИЗРИСУВАНЕ: array( text, size, x, y, form ). Текст, който браузърът е
+	 * сложил във форма (прозрачност), се вмъква на мястото на извикването /Xn Do; form е номерът на формата (иначе 0),
+	 * така че адаптерът да знае кои редове са от един и същ блок. Ординатата е по PDF; при форми е вътрешна за формата.
+	 * @return array[] страници => блокове
+	 */
+	public static function runs( $file ) {
 		if ( ! function_exists( 'gzuncompress' ) || ! function_exists( 'iconv' ) ) {
 			throw new RuntimeException( 'Необходими са PHP zlib и iconv.' );
 		}
@@ -69,36 +124,51 @@ final class MM_Pdf_Text {
 			if ( count( $out ) >= 30 ) {
 				throw new RuntimeException( 'Твърде много страници.' );
 			}
-			$maps = array();
-			preg_match_all( '/\/(F\d+)\s+(\d+) 0 R/', $f[1], $fs, PREG_SET_ORDER );
-			foreach ( $fs as $r ) {
-				$fo = isset( $objs[ (int) $r[2] ] ) ? $objs[ (int) $r[2] ] : '';
-				if ( preg_match( '/\/ToUnicode\s+(\d+) 0 R/', $fo, $u ) && isset( $objs[ (int) $u[1] ] ) ) {
-					$w = preg_match( '/\/Subtype\s*\/Type3\b/', $fo ) ? 2 : 4;
-					$maps[ $r[1] ] = array( $w, self::cmap( MM_Maxpen_Native::stream( $objs[ (int) $u[1] ] ), $w ) );
+			$maps  = self::font_maps( $f[1], $objs );
+			$names = array();
+			if ( preg_match( '/\/XObject\s*<<(.*?)>>/s', $o, $xo ) ) {
+				preg_match_all( '/\/(X\d+)\s+(\d+) 0 R/', $xo[1], $xs, PREG_SET_ORDER );
+				foreach ( $xs as $r ) {
+					$names[ $r[1] ] = (int) $r[2];
 				}
 			}
 			$s    = MM_Maxpen_Native::stream( isset( $objs[ (int) $c[1] ] ) ? $objs[ (int) $c[1] ] : '' );
-			$text = '';
-			preg_match_all( '/\bBT\s+(.*?)\bET\b/s', $s, $bs );
-			foreach ( $bs[1] as $b ) {
-				if ( ! preg_match( '/\/(F\d+)\s+[\d.]+\s+Tf/', $b, $font ) || ! isset( $maps[ $font[1] ] ) ) {
+			$page = array();
+			// Блоковете и извикванията на форми по ред на поява в потока.
+			preg_match_all( '/\bBT\s+.*?\bET\b|\/(X\d+)\s+Do\b/s', $s, $parts, PREG_SET_ORDER );
+			foreach ( $parts as $pt ) {
+				if ( empty( $pt[1] ) ) {
+					$page = array_merge( $page, self::stream_runs( $pt[0], $maps, 0 ) );
 					continue;
 				}
-				list( $w, $map ) = $maps[ $font[1] ];
-				preg_match_all( '/<([0-9A-Fa-f]+)>\s*Tj\b/', $b, $hs );
-				$t = '';
-				foreach ( $hs[1] as $h ) {
-					foreach ( str_split( $h, $w ) as $ch ) {
-						$t .= isset( $map[ hexdec( $ch ) ] ) ? $map[ hexdec( $ch ) ] : '';
-					}
+				$id = isset( $names[ $pt[1] ] ) ? $names[ $pt[1] ] : 0;
+				$fo = $id && isset( $objs[ $id ] ) ? $objs[ $id ] : '';
+				if ( '' === $fo || ! preg_match( '/\/Subtype\s*\/Form\b/', $fo ) ) {
+					continue;
 				}
-				$text .= $t . "\n";
+				$fm = $maps;
+				if ( preg_match( '/\/Font\s*<<(.*?)>>/s', $fo, $ff ) ) {
+					$fm = self::font_maps( $ff[1], $objs ) + $maps;
+				}
+				$page = array_merge( $page, self::stream_runs( MM_Maxpen_Native::stream( $fo ), $fm, $id ) );
 			}
-			$out[] = $text;
+			$out[] = $page;
 		}
 		if ( ! $out ) {
 			throw new RuntimeException( 'PDF не е разпознат.' );
+		}
+		return $out;
+	}
+
+	/** @return string[] страници; всяка е текст, като думите са разделени с интервал, а текстовите блокове - с нов ред. */
+	public static function pages( $file ) {
+		$out = array();
+		foreach ( self::runs( $file ) as $page ) {
+			$text = '';
+			foreach ( $page as $r ) {
+				$text .= $r[0] . "\n";
+			}
+			$out[] = $text;
 		}
 		return $out;
 	}
@@ -107,7 +177,7 @@ final class MM_Pdf_Text {
 	 * JPEG снимки (DCTDecode, квадратни, най-малко 80 px) по реда на изрисуване, като base64. Лога и икони се пропускат.
 	 * Връща масив от страници; всяка е масив от base64 низове (една и съща снимка се повтаря, ако е изрисувана няколко пъти).
 	 */
-	public static function images( $file ) {
+	public static function images( $file, $square_only = true ) {
 		$pdf = (string) file_get_contents( $file, false, null, 0, 5242881 );
 		if ( '' === $pdf || strlen( $pdf ) > 5242880 || 0 !== strpos( $pdf, '%PDF-' ) ) {
 			throw new RuntimeException( 'Невалиден PDF.' );
@@ -137,7 +207,7 @@ final class MM_Pdf_Text {
 				}
 				$id = $names[ $nm ];
 				if ( ! array_key_exists( $id, $jpeg ) ) {
-					$jpeg[ $id ] = self::jpeg_of( isset( $objs[ $id ] ) ? $objs[ $id ] : '' );
+					$jpeg[ $id ] = self::jpeg_of( isset( $objs[ $id ] ) ? $objs[ $id ] : '', $square_only );
 				}
 				if ( null !== $jpeg[ $id ] ) {
 					$list[] = $jpeg[ $id ];
@@ -148,7 +218,7 @@ final class MM_Pdf_Text {
 		return $out;
 	}
 
-	private static function jpeg_of( $obj ) {
+	private static function jpeg_of( $obj, $square_only = true ) {
 		if ( ! preg_match( '/\A(.*?)\bstream\r?\n/s', $obj, $m ) ) {
 			return null;
 		}
@@ -156,7 +226,9 @@ final class MM_Pdf_Text {
 		if ( ! preg_match( '/\/Subtype\s*\/Image\b/', $h ) || ! preg_match( '/\/Filter\s*(?:\[\s*)?\/DCTDecode\b/', $h ) || ! preg_match( '/\/Width\s+(\d+)/', $h, $w ) || ! preg_match( '/\/Height\s+(\d+)/', $h, $ht ) || ! preg_match( '/\/Length\s+(\d+)\b(?!\s+\d+\s+R)/', $h, $n ) ) {
 			return null;
 		}
-		if ( (int) $w[1] !== (int) $ht[1] || (int) $w[1] < 80 || (int) $n[1] > 2 * MB_IN_BYTES ) {
+		$square = (int) $w[1] === (int) $ht[1];
+		// Не-квадратни снимки (продуктови) само по желание и само цветни: сивите са маски на прозрачност.
+		if ( ( ! $square && ( $square_only || preg_match( '/\/ColorSpace\s*\/DeviceGray\b/', $h ) ) ) || min( (int) $w[1], (int) $ht[1] ) < 80 || (int) $n[1] > 2 * MB_IN_BYTES ) {
 			return null;
 		}
 		$bytes = substr( $obj, strlen( $m[0] ), (int) $n[1] );

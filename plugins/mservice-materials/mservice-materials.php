@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Materials
  * Description: Материали и склад за Mservice Frontdesk: категории, доставчици, варианти, SKU, движения, инвентаризация.
- * Version: 0.7.1
+ * Version: 0.8.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MM_VERSION', '0.7.1' );
+define( 'MM_VERSION', '0.8.0' );
 define( 'MM_DB_VERSION', '6' );
 define( 'MM_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MM_URI', plugin_dir_url( __FILE__ ) );
@@ -25,6 +25,7 @@ require_once MM_DIR . 'inc/screens.php';
 require_once MM_DIR . 'inc/import-maxpen.php';
 require_once MM_DIR . 'inc/pdf-text.php';
 require_once MM_DIR . 'inc/import-promostars.php';
+require_once MM_DIR . 'inc/import-hans.php';
 require_once MM_DIR . 'inc/import.php';
 require_once MM_DIR . 'inc/receive.php';
 

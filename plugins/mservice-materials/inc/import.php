@@ -19,6 +19,7 @@ function mm_importers() {
 		'mm_importers',
 		array(
 			'maxpen' => array(
+				'fallback' => true, // при автоматично разпознаване: ако нищо друго не пасне
 				'title'    => 'Макс Пен',
 				'supplier' => 'Макс Пен',
 				'code'     => 'MP',
@@ -26,7 +27,17 @@ function mm_importers() {
 				'catalog'  => true,
 				'hint'     => 'Макс Пен: отворете поръчката в сайта им → Печат → „Запази като PDF“ (в евро, всички страници).',
 			),
+			'hans_cart' => array(
+				'title'        => 'Hans - количка',
+				'supplier'     => 'Hans',
+				'code'         => 'HN',
+				'parse'        => 'mm_hans_cart_read',
+				'detect'       => 'mm_hans_detect',
+				'catalog_only' => true,
+				'hint'         => 'Hans: hansbg.com → Количка (cart.html) → Печат → „Запази като PDF“ (всички страници). Създава артикулите със снимките от количката; по желание можете да заприходите бройките. Цените са без ДДС и се превръщат в цена с ДДС.',
+			),
 			'promostars_cart' => array(
+				'detect'       => 'mm_promostars_detect_cart',
 				'title'        => 'Promostars - количка',
 				'supplier'     => 'Promostars',
 				'code'         => 'PS',
@@ -35,6 +46,7 @@ function mm_importers() {
 				'hint'         => 'Promostars количка (преди поръчката): promostars.bg → Количка → Печат → „Запази като PDF“. Създава артикулите със СНИМКИТЕ от количката, без наличност и без разход. После поръчката се качва като „Promostars“ и само заприходява.',
 			),
 			'promostars' => array(
+				'detect'      => 'mm_promostars_detect_order',
 				'title'       => 'Promostars',
 				'supplier'    => 'Promostars',
 				'code'        => 'PS',
@@ -265,16 +277,38 @@ if ( ! function_exists( 'mm_is_uploaded_file' ) ) {
 	}
 }
 
+/** Ключ на адаптера, чийто detect() познава файла; иначе резервния (fallback); иначе ''. */
+function mm_detect_importer( $file, array $reg ) {
+	foreach ( $reg as $k => $i ) {
+		if ( ! empty( $i['detect'] ) && is_callable( $i['detect'] ) && call_user_func( $i['detect'], $file ) ) {
+			return $k;
+		}
+	}
+	foreach ( $reg as $k => $i ) {
+		if ( ! empty( $i['fallback'] ) ) {
+			return $k;
+		}
+	}
+	return '';
+}
+
 function mm_handle_import_upload() {
 	mm_guard( 'mm_import_upload', 'manage_options', 'import' );
 	$reg = mm_importers();
 	$key = sanitize_key( (string) mm_post( 'importer' ) );
-	if ( ! isset( $reg[ $key ] ) ) {
+	if ( 'auto' !== $key && ! isset( $reg[ $key ] ) ) {
 		mm_back( 'import', 'e_imp_fmt' );
 	}
 	$f = isset( $_FILES['pdf'] ) ? $_FILES['pdf'] : array();
 	if ( empty( $f['tmp_name'] ) || ! empty( $f['error'] ) || (int) $f['size'] > 5 * MB_IN_BYTES || ! mm_is_uploaded_file( $f['tmp_name'] ) || '%PDF-' !== file_get_contents( $f['tmp_name'], false, null, 0, 5 ) ) {
 		mm_back( 'import', 'e_imp_file' );
+	}
+	if ( 'auto' === $key ) { // разпознаване по съдържание; Макс Пен е резервен, ако нищо друго не пасне
+		$key = mm_detect_importer( $f['tmp_name'], $reg );
+		if ( '' === $key ) {
+			set_transient( 'mm_imp_err_' . get_current_user_id(), 'Форматът не е разпознат. Изберете доставчика ръчно или ми изпратете примерен файл за нов доставчик.', 300 );
+			mm_back( 'import', 'e_imp_parse' );
+		}
 	}
 	try {
 		$data = call_user_func( $reg[ $key ]['parse'], $f['tmp_name'] );
@@ -650,7 +684,7 @@ function mm_screen_import() {
 
 function mm_import_upload_form() {
 	mm_form_open( 'mm_import_upload', true );
-	echo '<div class="mm-grid"><label>Доставчик<select class="mfd-field" name="importer">';
+	echo '<div class="mm-grid"><label>Доставчик<select class="mfd-field" name="importer"><option value="auto">Автоматично разпознаване</option>';
 	foreach ( mm_importers() as $k => $i ) {
 		echo '<option value="' . esc_attr( $k ) . '">' . esc_html( $i['title'] ) . '</option>';
 	}

@@ -217,6 +217,23 @@ $cl=null;foreach($wpdb->t['variants'] as $x)if($x->supplier_code==='CAP/26-BLACK
 t('order after cart: photo kept from cart',count($cl2)>=1&&$cl2[count($cl2)-1]->photo_id>0);
 // формата показва и количката
 ob_start();$_GET=[];mm_import_upload_form();$h=ob_get_clean(); t('upload form has cart option',strpos($h,'value="promostars_cart"')!==false&&strpos($h,'преди поръчката')!==false);
+t('upload form: auto + Hans option',strpos($h,'value="auto"')!==false&&strpos($h,'value="hans_cart"')!==false);
+// --- Hans количка: цени без ДДС -> с ДДС, снимки по ред, без бройки и без разход
+$hr=function($t,$s=15.0,$x=98.0,$f=0){return [$t,$s,$x,0.0,$f];};
+$hruns=[$hr('12/5/26, 6:32 PM',10.7),$hr('нето:',16),$hr('€12.00',16),$hr('Начало',10),$hr('Виж Количка',10),
+ $hr('Чаша'),$hr('3',14,293),$hr('€2.00',13,377),$hr('€6.00',15,439),$hr('Цвят - СИВ',12,98,31),
+ $hr('Чаша'),$hr('3',14,293),$hr('€2.00',13,377),$hr('€6.00',15,439),$hr('Цвят - ЧЕРЕН',12,98,32),$hr('Виж Количка',30)];
+$hd=MM_Hans::parse_runs($hruns,[$jpg,$jpg2]);
+set_transient('mm_imp_hans1',['uid'=>1,'importer'=>'hans_cart','data'=>$hd]);
+$m2=count($wpdb->t['materials']);$v2=count($wpdb->t['variants']);$mv2=count($wpdb->t['movements']);$en2=count($wpdb->t['mf_entries']);$a2=$ATT;
+ob_start();$_GET=['mm_tok'=>'hans1'];mm_screen_import();$h=ob_get_clean();
+t('hans preview: 2 new variants, VAT-inclusive total, stock opt-in',substr_count($h,'нов вариант')===2&&strpos($h,'14,40')!==false&&strpos($h,'name="stock" value="1" checked')===false);
+$_POST=['token'=>'hans1','ship'=>'0','ship_alloc'=>'1','pick'=>[1,1],'name'=>[0=>'Чаша Hans'],'cat'=>[0=>1]];call('mm_handle_import_apply');
+t('hans apply: 1 material, 2 variants, no stock, no finance',count($wpdb->t['materials'])===$m2+1&&count($wpdb->t['variants'])===$v2+2&&count($wpdb->t['movements'])===$mv2&&count($wpdb->t['mf_entries'])===$en2);
+$hv=array_values(array_filter($wpdb->t['variants'],function($x){return strpos($x->supplier_code,'ЧАША/')===0;}));
+t('hans apply: codes by attribute, photos set',count($hv)===2&&$hv[0]->supplier_code==='ЧАША/СИВ'&&$hv[1]->supplier_code==='ЧАША/ЧЕРЕН'&&$hv[0]->photo_id>0&&$hv[1]->photo_id>0&&$ATT===$a2+2);
+$sp=null;foreach($wpdb->t['suppliers'] as $x)if($x->name==='Hans')$sp=$x;t('hans supplier created',$sp!==null);
+
 
 // --- количка С бройки (стоката се взима лично, няма PDF на поръчка)
 $CT2='Количка 12/6/26, 9:10 AM × Mug - 26 Black 26 Black ONE България 2.0 0 € 10 20.00 € Съгласен съм Обща сума на количката Общо 20.00 € ДДС 20% ( изчислено за България ) 4.00 € Общо 24.00 €';

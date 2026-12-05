@@ -352,6 +352,27 @@ function mm_promostars_image( $url, $model, $code ) {
 }
 
 
+/** Разпознаване по съдържание (поръчка и количка на promostars.bg). */
+function mm_promostars_text_of( $file ) {
+	static $cache = array();
+	if ( ! isset( $cache[ $file ] ) ) {
+		try {
+			$cache[ $file ] = MM_Promostars::text( $file );
+		} catch ( Throwable $e ) {
+			$cache[ $file ] = '';
+		}
+	}
+	return $cache[ $file ];
+}
+
+function mm_promostars_detect_cart( $file ) {
+	return (bool) preg_match( '/Обща\s+сума\s+на\s+количката/u', mm_promostars_text_of( $file ) );
+}
+
+function mm_promostars_detect_order( $file ) {
+	return (bool) preg_match( '/Поръчка\s*#\s*\d+/u', mm_promostars_text_of( $file ) );
+}
+
 function mm_promostars_cart_read( $file ) {
 	$pages  = MM_Pdf_Text::images( $file );
 	$images = array();
