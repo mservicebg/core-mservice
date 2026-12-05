@@ -133,4 +133,10 @@ t('save category stores separate=1',strpos($o,'"separate":1')!==false);
 $o=$run("\$_POST=['name'=>'Химикалки','parent_id'=>'0'];mm_handle_save_category();");
 t('save category without checkbox = separate 0',strpos($o,'"separate":0')!==false);
 
+// миграция: съществуваща „Облекло“ става отделна еднократно
+function get_option($k,$d=false){return $d;}
+$wpdb->log=[];mm_migrate_separate('4');$q=implode("\n",array_filter($wpdb->log,'is_string'));t('migration <6 flags existing "Облекло"',strpos($q,"UPDATE wp_mm_categories SET separate=1 WHERE LOWER(name) IN ('облекло'")!==false);
+$wpdb->log=[];mm_migrate_separate('5');t('migration runs also from 5 (0.7.0 installs)',count($wpdb->log)===1);
+$wpdb->log=[];mm_migrate_separate('6');t('migration does not run again at 6',count($wpdb->log)===0);
+
 echo "ok=$ok bad=$bad\n";

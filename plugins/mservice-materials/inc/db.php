@@ -108,7 +108,16 @@ function mm_install() {
   KEY created_at (created_at)
 ) ENGINE=InnoDB $cc;" );
 
+	mm_migrate_separate( (string) get_option( 'mm_db_version', '' ) );
 	update_option( 'mm_db_version', MM_DB_VERSION, false );
+}
+
+/** Еднократно (DB версия < 6): съществуваща категория „Облекло“ става отделна, за да излезе от общия списък. */
+function mm_migrate_separate( $from_version ) {
+	global $wpdb;
+	if ( version_compare( $from_version, '6', '<' ) ) {
+		$wpdb->query( 'UPDATE ' . mm_table( 'categories' ) . " SET separate=1 WHERE LOWER(name) IN ('облекло','clothing','clothes')" );
+	}
 }
 
 function mm_maybe_upgrade() {
