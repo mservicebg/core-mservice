@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Production
  * Description: Продукция за Mservice Frontdesk: персонализации (лазерно гравиране, печат, опаковка) и готови продукти. Продуктът = материал от склада + персонализации + надценка + крайна цена. Смята себестойност от цените в Материали. Не изписва стока от склада.
- * Version: 0.4.1
+ * Version: 0.5.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,14 +12,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'PR_VERSION', '0.4.1' );
-define( 'PR_DB_VERSION', '2' );
+define( 'PR_VERSION', '0.5.0' );
+define( 'PR_DB_VERSION', '3' );
 define( 'PR_DIR', plugin_dir_path( __FILE__ ) );
 define( 'PR_URI', plugin_dir_url( __FILE__ ) );
 
 require_once PR_DIR . 'inc/core.php';
 require_once PR_DIR . 'inc/handlers.php';
 require_once PR_DIR . 'inc/screens.php';
+require_once PR_DIR . 'inc/ai-images.php';
 
 register_activation_hook( __FILE__, 'pr_install' );
 add_action( 'plugins_loaded', 'pr_maybe_upgrade' );
@@ -35,6 +36,7 @@ function pr_register_module( $modules ) {
 		'screens' => array(
 			array( 'slug' => 'products', 'title' => 'Продукти', 'callback' => 'pr_screen_products', 'capability' => 'manage_options' ),
 			array( 'slug' => 'product', 'title' => 'Продукт', 'callback' => 'pr_screen_product', 'capability' => 'manage_options' ),
+			array( 'slug' => 'images', 'title' => 'Снимки на продукт', 'callback' => 'pr_screen_images', 'capability' => 'manage_options', 'menu' => false ),
 			array( 'slug' => 'pers', 'title' => 'Персонализации', 'callback' => 'pr_screen_pers_list', 'capability' => 'manage_options' ),
 			array( 'slug' => 'persedit', 'title' => 'Персонализация', 'callback' => 'pr_screen_pers', 'capability' => 'manage_options' ),
 		),

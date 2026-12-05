@@ -1,0 +1,352 @@
+<?php
+/**
+ * AI снимки на готови продукти (OpenAI gpt-image, /v1/images/edits).
+ * Качваш снимка на артикула (+ по избор дизайн) -> AI прави мокъп -> записва се в Медия и към продукта.
+ * Ключът е само за админ: по-добре като константа PR_OPENAI_KEY в wp-config.php, иначе настройка (не се показва обратно).
+ * ВНИМАНИЕ: качените снимки се изпращат към OpenAI. Заявката е синхронна (чака се до ~2 мин.).
+ */
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+foreach ( array( 'gen_image', 'main_image', 'delete_image', 'save_ai' ) as $pr_a ) {
+	add_action( 'admin_post_pr_' . $pr_a, 'pr_handle_' . $pr_a );
+}
+unset( $pr_a );
+
+add_filter( 'pr_messages', 'pr_ai_messages' );
+function pr_ai_messages( $m ) {
+	return $m + array(
+		'e_aikey'   => 'Няма записан OpenAI ключ. Добавете го в „Настройки на AI“ по-долу.',
+		'e_aiimg'   => 'Качете снимка на артикула (JPG, PNG или WebP, до 8 MB).',
+		'e_aidesign' => 'Снимката на дизайна не е валидна (JPG, PNG или WebP, до 8 MB).',
+		'e_ailimit' => 'Достигнат е дневният лимит на генерирания (пази от неочаквани разходи).',
+		'e_aifail'  => 'Генерирането не успя.',
+		'e_aistore' => 'Снимката е генерирана, но не успя да се запише в Медия. Опитайте отново.',
+		'e_aiimgid' => 'Снимката не е намерена.',
+	);
+}
+
+const PR_AI_MAX_BYTES = 8388608;
+
+function pr_ai_key() {
+	if ( defined( 'PR_OPENAI_KEY' ) && '' !== (string) PR_OPENAI_KEY ) {
+		return (string) PR_OPENAI_KEY;
+	}
+	return trim( (string) get_option( 'pr_ai_key', '' ) );
+}
+
+function pr_ai_settings() {
+	$q = (string) get_option( 'pr_ai_quality', 'medium' );
+	$s = (string) get_option( 'pr_ai_size', '1024x1024' );
+	$m = trim( (string) get_option( 'pr_ai_model', '' ) );
+	return array(
+		'model'   => '' !== $m ? $m : 'gpt-image-2.5-flare',
+		'quality' => in_array( $q, array( 'low', 'medium', 'high' ), true ) ? $q : 'medium',
+		'size'    => in_array( $s, array( '1024x1024', '1536x1024', '1024x1536' ), true ) ? $s : '1024x1024',
+	);
+}
+
+function pr_ai_daily_limit() {
+	return (int) apply_filters( 'pr_ai_daily_limit', 40 );
+}
+
+function pr_ai_used_today() {
+	$d = get_option( 'pr_ai_day', array() );
+	return is_array( $d ) && isset( $d['d'], $d['n'] ) && gmdate( 'Y-m-d' ) === $d['d'] ? (int) $d['n'] : 0;
+}
+
+function pr_ai_count_use() {
+	update_option( 'pr_ai_day', array( 'd' => gmdate( 'Y-m-d' ), 'n' => pr_ai_used_today() + 1 ), false );
+}
+
+function pr_ai_default_prompt( $has_design ) {
+	if ( $has_design ) {
+		return 'Create a realistic, high-quality e-commerce product photo. Image 1 is the blank product, image 2 is the artwork/design. '
+			. 'Apply the artwork onto the product exactly as it would physically appear (print or engraving), keeping the product\'s shape, colour, material and proportions unchanged '
+			. 'and the artwork\'s colours and proportions undistorted. Soft studio lighting, clean neutral light background, no extra text, no watermark.';
+	}
+	return 'Create a clean, professional e-commerce photo of the product in the image: keep the product itself completely unchanged, '
+		. 'soft studio lighting, neutral light background, no extra text, no watermark.';
+}
+
+/** multipart/form-data: WordPress няма помощник за това. Връща [body, boundary]. */
+function pr_ai_multipart( array $fields, array $files ) {
+	$b    = 'prai' . md5( uniqid( '', true ) );
+	$body = '';
+	foreach ( $fields as $k => $v ) {
+		$body .= '--' . $b . "\r\nContent-Disposition: form-data; name=\"" . $k . "\"\r\n\r\n" . $v . "\r\n";
+	}
+	foreach ( $files as $f ) {
+		$body .= '--' . $b . "\r\nContent-Disposition: form-data; name=\"" . $f['field'] . '"; filename="' . $f['name'] . "\"\r\nContent-Type: " . $f['mime'] . "\r\n\r\n" . $f['bytes'] . "\r\n";
+	}
+	return array( $body . '--' . $b . "--\r\n", $b );
+}
+
+/** Връща array( 'ok' => bool, 'bytes' => PNG|null, 'err' => string ). */
+function pr_ai_request( array $files, $prompt ) {
+	$key = pr_ai_key();
+	if ( '' === $key ) {
+		return array( 'ok' => false, 'bytes' => null, 'err' => 'Няма ключ.' );
+	}
+	$st = pr_ai_settings();
+	list( $body, $boundary ) = pr_ai_multipart(
+		array( 'model' => $st['model'], 'prompt' => $prompt, 'size' => $st['size'], 'quality' => $st['quality'], 'n' => '1' ),
+		$files
+	);
+	if ( function_exists( 'set_time_limit' ) ) {
+		@set_time_limit( 180 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+	}
+	$r = wp_remote_post( 'https://api.openai.com/v1/images/edits', array(
+		'timeout' => 170,
+		'headers' => array( 'Authorization' => 'Bearer ' . $key, 'Content-Type' => 'multipart/form-data; boundary=' . $boundary ),
+		'body'    => $body,
+	) );
+	if ( is_wp_error( $r ) ) {
+		return array( 'ok' => false, 'bytes' => null, 'err' => 'Връзката с OpenAI не успя: ' . $r->get_error_message() );
+	}
+	$code = (int) wp_remote_retrieve_response_code( $r );
+	$j    = json_decode( (string) wp_remote_retrieve_body( $r ), true );
+	if ( 200 !== $code || ! is_array( $j ) ) {
+		$msg = is_array( $j ) && isset( $j['error']['message'] ) ? (string) $j['error']['message'] : 'HTTP ' . $code;
+		$msg = preg_replace( '/sk-[A-Za-z0-9_\-\*\.]+/', 'sk-…', $msg );
+		return array( 'ok' => false, 'bytes' => null, 'err' => mb_substr( $msg, 0, 300 ) );
+	}
+	$b64 = isset( $j['data'][0]['b64_json'] ) ? (string) $j['data'][0]['b64_json'] : '';
+	$img = '' !== $b64 ? base64_decode( $b64, true ) : false;
+	if ( false === $img || '' === $img || ! @getimagesizefromstring( $img ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		return array( 'ok' => false, 'bytes' => null, 'err' => 'OpenAI не върна снимка (възможно е да е отказано по съдържание).' );
+	}
+	return array( 'ok' => true, 'bytes' => $img, 'err' => '' );
+}
+
+/** Качен файл -> array( field, name, mime, bytes ) или null. */
+function pr_ai_read_upload( $field, $out_field ) {
+	if ( empty( $_FILES[ $field ] ) || ! is_array( $_FILES[ $field ] ) || ! isset( $_FILES[ $field ]['tmp_name'], $_FILES[ $field ]['error'], $_FILES[ $field ]['size'] ) ) {
+		return null;
+	}
+	$f = $_FILES[ $field ];
+	if ( UPLOAD_ERR_OK !== (int) $f['error'] || (int) $f['size'] <= 0 || (int) $f['size'] > PR_AI_MAX_BYTES ) {
+		return false;
+	}
+	$tmp = (string) $f['tmp_name'];
+	if ( ! apply_filters( 'pr_ai_is_uploaded', is_uploaded_file( $tmp ), $tmp ) ) {
+		return false;
+	}
+	$bytes = file_get_contents( $tmp );
+	$info  = false === $bytes ? false : @getimagesizefromstring( $bytes ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+	$ext   = array( 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp' );
+	if ( ! $info || ! isset( $ext[ $info['mime'] ] ) ) {
+		return false;
+	}
+	return array( 'field' => $out_field, 'name' => $field . '.' . $ext[ $info['mime'] ], 'mime' => $info['mime'], 'bytes' => $bytes );
+}
+
+/** Записва в Медия. Връща attachment id или 0. */
+function pr_ai_store( $bytes, $product_id ) {
+	$up = wp_upload_bits( 'pr-' . (int) $product_id . '-' . time() . '.png', null, $bytes );
+	if ( ! is_array( $up ) || ! empty( $up['error'] ) || empty( $up['file'] ) ) {
+		return 0;
+	}
+	$att = wp_insert_attachment( array( 'post_mime_type' => 'image/png', 'post_title' => 'AI снимка · продукт ' . (int) $product_id, 'post_content' => '', 'post_status' => 'inherit' ), $up['file'] );
+	if ( ! $att || is_wp_error( $att ) ) {
+		return 0;
+	}
+	if ( defined( 'ABSPATH' ) && file_exists( ABSPATH . 'wp-admin/includes/image.php' ) ) {
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+	}
+	if ( function_exists( 'wp_generate_attachment_metadata' ) ) {
+		wp_update_attachment_metadata( $att, wp_generate_attachment_metadata( $att, $up['file'] ) );
+	}
+	return (int) $att;
+}
+
+function pr_product_images( $product_id ) {
+	global $wpdb;
+	return (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . pr_table( 'product_images' ) . ' WHERE product_id=%d ORDER BY is_main DESC, id DESC', (int) $product_id ) );
+}
+
+/** Изтрива снимките на продукта (редове + файловете в Медия, които сме генерирали ние). */
+function pr_delete_product_images( $product_id ) {
+	global $wpdb;
+	foreach ( pr_product_images( $product_id ) as $im ) {
+		if ( function_exists( 'wp_delete_attachment' ) ) {
+			wp_delete_attachment( (int) $im->attachment_id, true );
+		}
+	}
+	$wpdb->delete( pr_table( 'product_images' ), array( 'product_id' => (int) $product_id ), array( '%d' ) );
+}
+
+function pr_handle_gen_image() {
+	global $wpdb;
+	$pid = (int) pr_post( 'pr', 0 );
+	pr_guard( 'pr_gen_image', 'images' );
+	$args = array( 'pr' => $pid );
+	if ( ! $pid || ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . pr_table( 'products' ) . ' WHERE id=%d', $pid ) ) ) {
+		pr_back( 'products', 'e_prod' );
+	}
+	if ( '' === pr_ai_key() ) {
+		pr_back( 'images', 'e_aikey', $args );
+	}
+	if ( pr_ai_used_today() >= pr_ai_daily_limit() ) {
+		pr_back( 'images', 'e_ailimit', $args );
+	}
+	$ref = pr_ai_read_upload( 'ref_image', 'image[]' );
+	if ( ! $ref ) {
+		pr_back( 'images', 'e_aiimg', $args );
+	}
+	$design = pr_ai_read_upload( 'design_image', 'image[]' );
+	if ( false === $design ) {
+		pr_back( 'images', 'e_aidesign', $args );
+	}
+	$files  = $design ? array( $ref, $design ) : array( $ref );
+	$extra  = trim( sanitize_textarea_field( (string) pr_post( 'extra' ) ) );
+	$prompt = pr_ai_default_prompt( (bool) $design ) . ( '' !== $extra ? ' Additional instructions: ' . mb_substr( $extra, 0, 600 ) : '' );
+
+	pr_ai_count_use(); // броим и неуспешните опити: заявката може да е таксувана
+	$res = pr_ai_request( $files, $prompt );
+	if ( ! $res['ok'] ) {
+		set_transient( 'pr_ai_err_' . get_current_user_id(), $res['err'], 300 );
+		pr_back( 'images', 'e_aifail', $args );
+	}
+	$att = pr_ai_store( $res['bytes'], $pid );
+	if ( ! $att ) {
+		pr_back( 'images', 'e_aistore', $args );
+	}
+	$has_main = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . pr_table( 'product_images' ) . ' WHERE product_id=%d AND is_main=1', $pid ) );
+	$wpdb->insert( pr_table( 'product_images' ), array(
+		'product_id'    => $pid,
+		'attachment_id' => $att,
+		'is_main'       => $has_main ? 0 : 1,
+		'prompt'        => mb_substr( $extra, 0, 600 ),
+		'created_at'    => current_time( 'mysql' ),
+	) );
+	pr_back( 'images', 'saved', $args );
+}
+
+function pr_handle_main_image() {
+	global $wpdb;
+	$pid = (int) pr_post( 'pr', 0 );
+	pr_guard( 'pr_main_image', 'images' );
+	$iid = (int) pr_post( 'image_id', 0 );
+	if ( ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . pr_table( 'product_images' ) . ' WHERE id=%d AND product_id=%d', $iid, $pid ) ) ) {
+		pr_back( 'images', 'e_aiimgid', array( 'pr' => $pid ) );
+	}
+	$wpdb->update( pr_table( 'product_images' ), array( 'is_main' => 0 ), array( 'product_id' => $pid ), array( '%d' ), array( '%d' ) );
+	$wpdb->update( pr_table( 'product_images' ), array( 'is_main' => 1 ), array( 'id' => $iid, 'product_id' => $pid ), array( '%d' ), array( '%d', '%d' ) );
+	pr_back( 'images', 'saved', array( 'pr' => $pid ) );
+}
+
+function pr_handle_delete_image() {
+	global $wpdb;
+	$pid = (int) pr_post( 'pr', 0 );
+	pr_guard( 'pr_delete_image', 'images' );
+	$iid = (int) pr_post( 'image_id', 0 );
+	$im  = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . pr_table( 'product_images' ) . ' WHERE id=%d AND product_id=%d', $iid, $pid ) );
+	if ( ! $im ) {
+		pr_back( 'images', 'e_aiimgid', array( 'pr' => $pid ) );
+	}
+	if ( '1' !== (string) pr_post( 'confirm' ) ) {
+		pr_back( 'images', 'e_confirm', array( 'pr' => $pid ) );
+	}
+	wp_delete_attachment( (int) $im->attachment_id, true );
+	$wpdb->delete( pr_table( 'product_images' ), array( 'id' => $iid ), array( '%d' ) );
+	if ( (int) $im->is_main ) { // най-новата останала става основна
+		$next = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . pr_table( 'product_images' ) . ' WHERE product_id=%d ORDER BY id DESC LIMIT 1', $pid ) );
+		if ( $next ) {
+			$wpdb->update( pr_table( 'product_images' ), array( 'is_main' => 1 ), array( 'id' => $next ), array( '%d' ), array( '%d' ) );
+		}
+	}
+	pr_back( 'images', 'deleted', array( 'pr' => $pid ) );
+}
+
+function pr_handle_save_ai() {
+	pr_guard( 'pr_save_ai', 'images' );
+	$pid = (int) pr_post( 'pr', 0 );
+	$key = trim( sanitize_text_field( (string) pr_post( 'ai_key' ) ) );
+	if ( '' !== $key ) { // празно поле = не пипай записания ключ
+		update_option( 'pr_ai_key', $key, false );
+	}
+	if ( '1' === (string) pr_post( 'clear_key' ) ) {
+		delete_option( 'pr_ai_key' );
+	}
+	update_option( 'pr_ai_model', mb_substr( trim( sanitize_text_field( (string) pr_post( 'ai_model' ) ) ), 0, 80 ), false );
+	update_option( 'pr_ai_quality', sanitize_key( (string) pr_post( 'ai_quality' ) ), false );
+	update_option( 'pr_ai_size', sanitize_text_field( (string) pr_post( 'ai_size' ) ), false );
+	pr_back( 'images', 'saved', $pid ? array( 'pr' => $pid ) : array() );
+}
+
+function pr_screen_images() {
+	global $wpdb;
+	pr_notice();
+	$pid = (int) pr_get( 'pr', 0 );
+	$p   = $pid ? $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . pr_table( 'products' ) . ' WHERE id=%d', $pid ) ) : null;
+	if ( ! $p ) {
+		echo '<div class="mfd-empty"><p>Продуктът не е намерен. <a href="' . esc_url( pr_url( 'products' ) ) . '">Към продуктите</a></p></div>';
+		return;
+	}
+	if ( 'e_aifail' === sanitize_key( pr_get( 'pr_err' ) ) ) {
+		$why = get_transient( 'pr_ai_err_' . get_current_user_id() );
+		if ( $why ) {
+			echo '<div class="mfd-alert mfd-alert-err" role="status">Причина: ' . esc_html( (string) $why ) . '</div>';
+		}
+	}
+	echo '<p><a href="' . esc_url( pr_url( 'product', array( 'pr' => $pid ) ) ) . '">← ' . esc_html( $p->name ) . '</a></p>';
+	echo '<h2 class="mm-h2">Снимки на продукта</h2>';
+
+	$imgs = pr_product_images( $pid );
+	if ( ! $imgs ) {
+		echo '<p class="mm-hint">Още няма снимки.</p>';
+	} else {
+		echo '<div class="pr-gallery">';
+		foreach ( $imgs as $im ) {
+			$url = function_exists( 'wp_get_attachment_image_url' ) ? wp_get_attachment_image_url( (int) $im->attachment_id, 'medium' ) : '';
+			echo '<figure class="pr-shot">' . ( $url ? '<a href="' . esc_url( (string) wp_get_attachment_url( (int) $im->attachment_id ) ) . '" target="_blank" rel="noopener"><img src="' . esc_url( $url ) . '" alt="" loading="lazy"></a>' : '<div class="pr-noimg">файлът липсва</div>' );
+			echo '<figcaption>' . ( (int) $im->is_main ? '<span class="mfd-badge">основна</span> ' : '' ) . esc_html( mysql2date( 'd.m.Y H:i', $im->created_at ) ) . '</figcaption><div class="pr-shot-act">';
+			if ( ! (int) $im->is_main ) {
+				pr_form_open( 'pr_main_image' );
+				echo '<input type="hidden" name="pr" value="' . $pid . '"><input type="hidden" name="image_id" value="' . (int) $im->id . '"><button class="mfd-btn mm-alt" type="submit">Направи основна</button></form>';
+			}
+			pr_form_open( 'pr_delete_image' );
+			echo '<input type="hidden" name="pr" value="' . $pid . '"><input type="hidden" name="image_id" value="' . (int) $im->id . '"><label class="mm-chk"><input type="checkbox" name="confirm" value="1"> изтрий</label> <button class="mfd-btn mm-danger" type="submit">Изтрий</button></form>';
+			echo '</div></figure>';
+		}
+		echo '</div>';
+	}
+
+	echo '<h2 class="mm-h2">Генерирай нова снимка</h2>';
+	if ( '' === pr_ai_key() ) {
+		echo '<div class="mfd-alert mfd-alert-err">Първо запишете OpenAI ключ в „Настройки на AI“ по-долу.</div>';
+	}
+	echo '<p class="mm-hint">Качените снимки се изпращат към OpenAI. Генерирането трае от около 20 секунди до 2 минути – не затваряйте страницата. Днес: ' . (int) pr_ai_used_today() . ' от ' . (int) pr_ai_daily_limit() . ' опита.</p>';
+	echo '<form method="post" class="mm-form" enctype="multipart/form-data" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="pr_gen_image">';
+	wp_nonce_field( 'pr_gen_image' );
+	echo '<input type="hidden" name="pr" value="' . $pid . '"><div class="mm-grid">';
+	echo '<label>Снимка на артикула (празния)<input class="mfd-field" type="file" name="ref_image" accept="image/jpeg,image/png,image/webp" required></label>';
+	echo '<label>Дизайн / лого (по избор)<input class="mfd-field" type="file" name="design_image" accept="image/jpeg,image/png,image/webp"></label>';
+	echo '<label class="mm-wide">Допълнителни указания (по избор, по-добре на английски)<textarea class="mfd-field" name="extra" rows="2" maxlength="600" placeholder="напр. on a wooden table, warm light"></textarea></label></div>';
+	echo '<button class="mfd-btn" type="submit" onclick="this.disabled=true;this.textContent=\'Генерира се…\';this.form.submit();">Генерирай</button></form>';
+
+	$st = pr_ai_settings();
+	$kc = defined( 'PR_OPENAI_KEY' ) && '' !== (string) PR_OPENAI_KEY;
+	$ks = pr_ai_key();
+	echo '<details class="mfd-details"><summary>Настройки на AI</summary>';
+	pr_form_open( 'pr_save_ai' );
+	echo '<input type="hidden" name="pr" value="' . $pid . '"><div class="mm-grid">';
+	echo '<label>OpenAI ключ' . ( $kc ? ' (зададен в wp-config.php)' : ( '' !== $ks ? ' (записан …' . esc_html( substr( $ks, -4 ) ) . ')' : '' ) ) . '<input class="mfd-field" type="password" name="ai_key" autocomplete="off" placeholder="' . ( '' !== $ks ? 'оставете празно, за да не се променя' : 'sk-…' ) . '"' . ( $kc ? ' disabled' : '' ) . '></label>';
+	echo '<label>Модел<input class="mfd-field" name="ai_model" maxlength="80" value="' . esc_attr( $st['model'] ) . '"></label>';
+	echo '<label>Качество<select class="mfd-field" name="ai_quality">';
+	foreach ( array( 'low' => 'ниско (бързо, евтино)', 'medium' => 'средно', 'high' => 'високо (бавно, скъпо)' ) as $k => $l ) {
+		echo '<option value="' . esc_attr( $k ) . '"' . selected( $st['quality'], $k, false ) . '>' . esc_html( $l ) . '</option>';
+	}
+	echo '</select></label><label>Размер<select class="mfd-field" name="ai_size">';
+	foreach ( array( '1024x1024' => 'квадрат 1024×1024', '1536x1024' => 'хоризонтално 1536×1024', '1024x1536' => 'вертикално 1024×1536' ) as $k => $l ) {
+		echo '<option value="' . esc_attr( $k ) . '"' . selected( $st['size'], $k, false ) . '>' . esc_html( $l ) . '</option>';
+	}
+	echo '</select></label></div>';
+	if ( ! $kc && '' !== $ks ) {
+		echo '<label class="mm-chk"><input type="checkbox" name="clear_key" value="1"> Изтрий записания ключ</label> ';
+	}
+	echo '<button class="mfd-btn" type="submit">Запази</button></form>';
+	echo '<p class="mm-hint">По-безопасно е ключът да е в wp-config.php: <code>define( \'PR_OPENAI_KEY\', \'sk-…\' );</code> Името на модела се сменя тук, ако OpenAI го смени.</p></details>';
+}

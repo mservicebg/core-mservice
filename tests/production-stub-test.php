@@ -4,7 +4,11 @@ function wp_json_encode($d,$f=0){return json_encode($d,$f|JSON_UNESCAPED_UNICODE
 define('ABSPATH','/x/'); define('MB_IN_BYTES',1048576);
 $_GET=[];$_POST=[];
 function plugin_dir_path($f){return dirname($f).'/';} function plugin_dir_url($f){return 'https://x/';}
-function register_activation_hook(){} function add_action(){} function add_filter(){}
+function register_activation_hook(){} function add_action(){} $FILT=[];function add_filter($h,$f){global $FILT;$FILT[$h][]=$f;} function apply_filters($h,$v,...$a){global $FILT;foreach($FILT[$h]??[] as $f)$v=$f($v,...$a);return $v;}
+$TRANS=[];function set_transient($k,$v,$t=0){global $TRANS;$TRANS[$k]=$v;} function get_transient($k){global $TRANS;return $TRANS[$k]??false;} function get_current_user_id(){return 1;} function delete_option($k){global $OPT;unset($OPT[$k]);} function mysql2date($f,$d){return $d;}
+$DELATT=[];function wp_delete_attachment($i,$f=false){global $DELATT;$DELATT[]=$i;return true;} function wp_get_attachment_image_url($i,$s=''){return 'https://x/u/'.$i.'-m.png';} function wp_get_attachment_url($i){return 'https://x/u/'.$i.'.png';}
+$ATT=0;$UPLOAD_ERR=false;function wp_upload_bits($n,$d,$b){global $UPLOAD_ERR;if($UPLOAD_ERR)return ['error'=>'disk'];$f=sys_get_temp_dir().'/'.$n;file_put_contents($f,$b);return ['file'=>$f,'url'=>'https://x/u/'.$n,'error'=>false];} function wp_insert_attachment($a,$f){global $ATT;return ++$ATT+100;} function wp_update_attachment_metadata($i,$m){}
+$HTTP=null;$HTTPCALLS=[];function wp_remote_post($u,$a){global $HTTP,$HTTPCALLS;$HTTPCALLS[]=[$u,$a];return $HTTP($u,$a);} function wp_remote_retrieve_response_code($r){return $r['code'];} function wp_remote_retrieve_body($r){return $r['body'];}
 function esc_html($s){return htmlspecialchars((string)$s,ENT_QUOTES);} function esc_attr($s){return esc_html($s);} function esc_url($s){return esc_html($s);}
 function sanitize_key($s){return preg_replace('/[^a-z0-9_\-]/','',strtolower((string)$s));} function sanitize_text_field($s){return trim(strip_tags((string)$s));} function sanitize_textarea_field($s){return trim(strip_tags($s));}
 function wp_unslash($s){return $s;}
@@ -27,7 +31,7 @@ function mm_get_variant_rows($f=[],$l=500){global $VROWS;if(!empty($f['id']))ret
 function mm_row_fallback_cost($row){$c=mm_unit_cost($row->price_gross,$row->purchase_size);$c=null===$c?0.0:$c;if($row->kind==='service')$c=mm_variant_cost($c,0,0,null);return $c;}
 function mm_variant_unit_cost($row){$cost=(float)$row->avg_cost>0?(float)$row->avg_cost:mm_row_fallback_cost($row);return mm_billable_cost($cost,$row->base_unit);}
 class WP_Error{} function is_wp_error($x){return $x instanceof WP_Error;}
-class MemDB{public $prefix='wp_';public $insert_id=0;public $t=['pers'=>[],'pers_lines'=>[],'products'=>[],'product_lines'=>[]];
+class MemDB{public $prefix='wp_';public $insert_id=0;public $t=['pers'=>[],'pers_lines'=>[],'products'=>[],'product_lines'=>[],'product_images'=>[]];
  function prepare($q,...$a){if(count($a)==1&&is_array($a[0]))$a=$a[0];$i=0;return preg_replace_callback('/%[sdfF]/',function($m)use(&$i,$a){$v=$a[$i++]??'';return $m[0]=='%d'?(int)$v:"'".addslashes($v)."'";},$q);}
  function tn($s){return preg_replace('/^wp_pr_/','',$s);}
  function f($n,$fn){return array_values(array_filter($this->t[$n],$fn));}
@@ -36,17 +40,20 @@ class MemDB{public $prefix='wp_';public $insert_id=0;public $t=['pers'=>[],'pers
   if(preg_match('/SELECT id FROM wp_pr_(products|pers)$/',trim($q),$m))return array_values($this->t[$m[1]]);
   if(preg_match('/FROM wp_pr_(products|pers) ORDER BY name/',$q,$m)){$r=array_values($this->t[$m[1]]);usort($r,function($a,$b){return strcmp($a->name,$b->name);});return $r;}
   return [];}
- function get_row($q){if(preg_match('/FROM wp_pr_(products|pers) WHERE id=(\d+)/',$q,$m))return $this->t[$m[1]][$m[2]]??null;return null;}
+ function get_row($q){if(preg_match('/FROM wp_pr_product_images WHERE id=(\d+) AND product_id=(\d+)/',$q,$m)){$r=$this->t['product_images'][$m[1]]??null;return $r&&$r->product_id==$m[2]?$r:null;}if(preg_match('/FROM wp_pr_(products|pers) WHERE id=(\d+)/',$q,$m))return $this->t[$m[1]][$m[2]]??null;return null;}
  function get_col($q){if(preg_match('/SELECT DISTINCT variant_id FROM wp_pr_pers_lines/',$q))return array_values(array_unique(array_map(function($r){return $r->variant_id;},$this->t['pers_lines'])));return [];}
  function get_var($q){
   if(preg_match("/FROM wp_mm_variants WHERE sku='(.*?)'/u",$q,$m)){global $VROWS;foreach($VROWS as $r)if($r->sku===stripslashes($m[1]))return $r->id;return null;}
+  if(preg_match('/SELECT id FROM wp_pr_product_images WHERE id=(\d+) AND product_id=(\d+)/',$q,$m)){$r=$this->t['product_images'][$m[1]]??null;return $r&&$r->product_id==$m[2]?$m[1]:null;}
+  if(preg_match('/COUNT\(\*\) FROM wp_pr_product_images WHERE product_id=(\d+) AND is_main=1/',$q,$m))return count($this->f('product_images',function($r)use($m){return $r->product_id==$m[1]&&$r->is_main==1;}));
+  if(preg_match('/SELECT id FROM wp_pr_product_images WHERE product_id=(\d+) ORDER BY id DESC LIMIT 1/',$q,$m)){$a=$this->f('product_images',function($r)use($m){return $r->product_id==$m[1];});return $a?end($a)->id:0;}
   if(preg_match('/SELECT id FROM wp_pr_pers WHERE id=(\d+)/',$q,$m))return isset($this->t['pers'][$m[1]])?$m[1]:null;
   if(preg_match('/SELECT id FROM wp_pr_products WHERE id=(\d+)/',$q,$m))return isset($this->t['products'][$m[1]])?$m[1]:null;
   if(preg_match("/COUNT\(\*\) FROM wp_pr_product_lines WHERE kind='product' AND ref_id=(\d+)/",$q,$m))return count($this->f('product_lines',function($r)use($m){return $r->kind==='product'&&$r->ref_id==$m[1];}));
   if(preg_match("/COUNT\(\*\) FROM wp_pr_product_lines WHERE kind='pers' AND ref_id=(\d+)/",$q,$m))return count($this->f('product_lines',function($r)use($m){return $r->kind==='pers'&&$r->ref_id==$m[1];}));
   return 0;}
  function insert($tb,$d,$f=null){$n=$this->tn($tb);$this->insert_id=count($this->t[$n])+1;$o=(object)$d;$o->id=$this->insert_id;$this->t[$n][$o->id]=$o;return 1;}
- function update($tb,$d,$w,$f=null,$wf=null){$n=$this->tn($tb);$o=$this->t[$n][$w['id']]??null;if(!$o)return 0;foreach($w as $k=>$v)if($k!=='id'&&$o->$k!=$v)return 0;foreach($d as $k=>$v)$o->$k=$v;return 1;}
+ function update($tb,$d,$w,$f=null,$wf=null){$n=$this->tn($tb);if(!isset($w['id'])){$c=0;foreach($this->t[$n] as $r){$ok=true;foreach($w as $k=>$v)if($r->$k!=$v)$ok=false;if($ok){foreach($d as $k=>$v)$r->$k=$v;$c++;}}return $c;}$o=$this->t[$n][$w['id']]??null;if(!$o)return 0;foreach($w as $k=>$v)if($k!=='id'&&$o->$k!=$v)return 0;foreach($d as $k=>$v)$o->$k=$v;return 1;}
  function delete($tb,$w,$f=null){$n=$this->tn($tb);foreach($this->t[$n] as $id=>$r){$ok=true;foreach($w as $k=>$v)if($r->$k!=$v)$ok=false;if($ok)unset($this->t[$n][$id]);}return 1;}}
 $wpdb=new MemDB;
 require '/home/claude/core-mservice/plugins/mservice-production/mservice-production.php';
@@ -106,7 +113,7 @@ $_POST=['id'=>'1','confirm'=>'1']; $u=call('pr_handle_delete_product'); t('produ
 ob_start();$_GET=['pr'=>'3'];pr_screen_product();$h=ob_get_clean(); t('kit screen shows badge and refs',strpos($h,'готов продукт')!==false&&strpos($h,'add_ref[0]')!==false&&strpos($h,'Продукт#1')!==false);
 ob_start();$_GET=[];pr_screen_products();$h=ob_get_clean(); t('list shows kit badge',strpos($h,'комплект')!==false);
 $wpdb->insert(pr_table('product_lines'),['product_id'=>1,'kind'=>'product','ref_id'=>3,'qty'=>'1']); $bd=pr_product_breakdown(3); t('corrupt cycle terminates and flags',$bd[2]>=1);
-$m=pr_register_module([]); t('module',$m[0]['slug']==='production'&&count($m[0]['screens'])===4);
+$m=pr_register_module([]); t('module',$m[0]['slug']==='production'&&count($m[0]['screens'])===5&&$m[0]['screens'][2]['slug']==='images'&&$m[0]['screens'][2]['menu']===false);
 
 // --- жива себестойност във формата
 ob_start();$_GET=['pr'=>'1'];pr_screen_product();$h=ob_get_clean();
@@ -165,4 +172,62 @@ $dl=pr_sku_datalist();t('datalist hides service used in a personalization',strpo
 $wpdb->t['pers_lines']=[99=>(object)['id'=>99,'pers_id'=>1,'variant_id'=>1,'qty'=>1]];
 $dl=pr_sku_datalist();t('datalist keeps service and stock material not covered by the rule',strpos($dl,'УСЛ-ЛАЗЕР')!==false&&strpos($dl,'MP-BLOP-013-БЯЛ')!==false);
 $wpdb->t['pers_lines']=$pl;
+
+// --- AI снимки (OpenAI се имитира; истинска заявка не се прави)
+$pid=array_key_first(array_filter($wpdb->t['products'],function($p){return $p->name==='Химикалка';}));
+$png=base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+$jpg=imagecreatetruecolor(4,4);ob_start();imagejpeg($jpg);$jpgb=ob_get_clean();
+$tmp1=tempnam(sys_get_temp_dir(),'a');file_put_contents($tmp1,$jpgb);$tmp2=tempnam(sys_get_temp_dir(),'b');file_put_contents($tmp2,$png);$tmpbad=tempnam(sys_get_temp_dir(),'c');file_put_contents($tmpbad,'<?php evil();');
+$fl=function($t,$n='x.jpg'){return ['name'=>$n,'tmp_name'=>$t,'error'=>0,'size'=>filesize($t)];};
+add_filter('pr_ai_is_uploaded',function($v,$t){return true;});
+$HTTP=function($u,$a){return ['code'=>200,'body'=>json_encode(['data'=>[['b64_json'=>base64_encode(file_get_contents(sys_get_temp_dir().'/__png'))]]])];};file_put_contents(sys_get_temp_dir().'/__png',$png);
+$_POST=['pr'=>(string)$pid,'extra'=>'on wood'];$_FILES=['ref_image'=>$fl($tmp1)];
+$u=call('pr_handle_gen_image');t('ai: no key -> e_aikey, no HTTP call',strpos($u,'e_aikey')!==false&&!$HTTPCALLS);
+$OPT['pr_ai_key']='sk-test-ABCD1234';
+$u=call('pr_handle_gen_image');t('ai: generated, stored, first is main',strpos($u,'pr_ok=saved')!==false&&count($wpdb->t['product_images'])===1&&reset($wpdb->t['product_images'])->is_main===1&&reset($wpdb->t['product_images'])->attachment_id>100);
+[$url,$args]=$HTTPCALLS[0];$bd=$args['body'];
+t('ai: request = images/edits, bearer, multipart',$url==='https://api.openai.com/v1/images/edits'&&$args['headers']['Authorization']==='Bearer sk-test-ABCD1234'&&strpos($args['headers']['Content-Type'],'multipart/form-data; boundary=')===0);
+t('ai: body has model, prompt (+extra), size, quality, one image[]',strpos($bd,'name="model"')!==false&&strpos($bd,'gpt-image-2.5-flare')!==false&&strpos($bd,'Additional instructions: on wood')!==false&&strpos($bd,'name="size"')!==false&&substr_count($bd,'name="image[]"')===1&&strpos($bd,'blank product')===false);
+$_FILES=['ref_image'=>$fl($tmp1),'design_image'=>$fl($tmp2,'d.png')];$HTTPCALLS=[];$_POST=['pr'=>(string)$pid];
+$u=call('pr_handle_gen_image');$bd=$HTTPCALLS[0][1]['body'];
+t('ai: with design -> two image[] and design prompt; second image is not main',substr_count($bd,'name="image[]"')===2&&strpos($bd,'image 2 is the artwork')!==false&&count($wpdb->t['product_images'])===2&&array_values($wpdb->t['product_images'])[1]->is_main===0);
+t('ai: daily counter',pr_ai_used_today()===2);
+// невалидни входове
+$cnt=count($HTTPCALLS);
+$_FILES=['ref_image'=>$fl($tmpbad)];$u=call('pr_handle_gen_image');t('ai: non-image rejected, no HTTP',strpos($u,'e_aiimg')!==false&&count($HTTPCALLS)===$cnt);
+$_FILES=[];$u=call('pr_handle_gen_image');t('ai: missing image rejected',strpos($u,'e_aiimg')!==false&&count($HTTPCALLS)===$cnt);
+$_FILES=['ref_image'=>$fl($tmp1),'design_image'=>$fl($tmpbad)];$u=call('pr_handle_gen_image');t('ai: bad design rejected',strpos($u,'e_aidesign')!==false&&count($HTTPCALLS)===$cnt);
+$big=$fl($tmp1);$big['size']=PR_AI_MAX_BYTES+1;$_FILES=['ref_image'=>$big];$u=call('pr_handle_gen_image');t('ai: too big rejected',strpos($u,'e_aiimg')!==false&&count($HTTPCALLS)===$cnt);
+$e=$fl($tmp1);$e['error']=1;$_FILES=['ref_image'=>$e];$u=call('pr_handle_gen_image');t('ai: upload error rejected',strpos($u,'e_aiimg')!==false);
+$_FILES=['ref_image'=>$fl($tmp1)];$_POST=['pr'=>'999'];$u=call('pr_handle_gen_image');t('ai: unknown product',strpos($u,'e_prod')!==false);
+// грешки от API
+$_POST=['pr'=>(string)$pid];$HTTP=function(){return ['code'=>401,'body'=>json_encode(['error'=>['message'=>'Incorrect API key provided: sk-test-ABCD1234.']])];};
+$n0=pr_ai_used_today();$u=call('pr_handle_gen_image');
+t('ai: API error -> e_aifail, key masked in reason, attempt counted, no row',strpos($u,'e_aifail')!==false&&strpos((string)get_transient('pr_ai_err_1'),'sk-test')===false&&strpos((string)get_transient('pr_ai_err_1'),'Incorrect API key')!==false&&pr_ai_used_today()===$n0+1&&count($wpdb->t['product_images'])===2);
+$HTTP=function(){return ['code'=>200,'body'=>json_encode(['data'=>[['b64_json'=>base64_encode('not an image')]]])];};$u=call('pr_handle_gen_image');t('ai: garbage image -> e_aifail',strpos($u,'e_aifail')!==false&&count($wpdb->t['product_images'])===2);
+$HTTP=function(){return ['code'=>200,'body'=>'<html>'];};$u=call('pr_handle_gen_image');t('ai: non-JSON -> e_aifail',strpos($u,'e_aifail')!==false);
+class WPE extends WP_Error{function get_error_message(){return 'timeout';}}$HTTP=function(){return new WPE;};$u=call('pr_handle_gen_image');t('ai: WP_Error -> e_aifail',strpos($u,'e_aifail')!==false&&strpos((string)get_transient('pr_ai_err_1'),'timeout')!==false);
+$HTTP=function($u,$a){return ['code'=>200,'body'=>json_encode(['data'=>[['b64_json'=>base64_encode(file_get_contents(sys_get_temp_dir().'/__png'))]]])];};
+$UPLOAD_ERR=true;$n=count($wpdb->t['product_images']);$u=call('pr_handle_gen_image');t('ai: media write failure -> e_aistore, no row',strpos($u,'e_aistore')!==false&&count($wpdb->t['product_images'])===$n);$UPLOAD_ERR=false;
+// дневен лимит
+$OPT['pr_ai_day']=['d'=>gmdate('Y-m-d'),'n'=>40];$cnt=count($HTTPCALLS);$u=call('pr_handle_gen_image');t('ai: daily limit stops before HTTP',strpos($u,'e_ailimit')!==false&&count($HTTPCALLS)===$cnt);
+$OPT['pr_ai_day']=['d'=>'2000-01-01','n'=>99];t('ai: limit resets on a new day',pr_ai_used_today()===0);
+// основна / изтриване
+$ids=array_keys($wpdb->t['product_images']);$_POST=['pr'=>(string)$pid,'image_id'=>(string)$ids[1]];call('pr_handle_main_image');
+t('ai: set main moves the flag',$wpdb->t['product_images'][$ids[1]]->is_main===1&&$wpdb->t['product_images'][$ids[0]]->is_main===0);
+$_POST=['pr'=>(string)$pid,'image_id'=>'77'];$u=call('pr_handle_main_image');t('ai: main of unknown image',strpos($u,'e_aiimgid')!==false);
+$_POST=['pr'=>(string)$pid,'image_id'=>(string)$ids[1]];$u=call('pr_handle_delete_image');t('ai: delete needs confirm',strpos($u,'e_confirm')!==false&&count($wpdb->t['product_images'])===2);
+$_POST['confirm']='1';$DELATT=[];call('pr_handle_delete_image');t('ai: delete removes row + media, other becomes main',count($wpdb->t['product_images'])===1&&count($DELATT)===1&&reset($wpdb->t['product_images'])->is_main===1);
+// екран
+ob_start();$_GET=['pr'=>(string)$pid];pr_screen_images();$h=ob_get_clean();
+t('ai screen: gallery, form multipart, settings, key not echoed',strpos($h,'class="pr-shot"')!==false&&strpos($h,'enctype="multipart/form-data"')!==false&&strpos($h,'name="ref_image"')!==false&&strpos($h,'sk-test-ABCD1234')===false&&strpos($h,'…1234')!==false&&strpos($h,'name="ai_model"')!==false);
+$_GET=['pr'=>(string)$pid,'pr_err'=>'e_aifail'];ob_start();pr_screen_images();$h=ob_get_clean();t('ai screen: shows failure reason',strpos($h,'Причина:')!==false);
+ob_start();$_GET=['pr'=>(string)$pid];pr_screen_product();$h=ob_get_clean();t('product screen links to images',strpos($h,'/images/')!==false||strpos($h,'images')!==false&&strpos($h,'Снимки (1)')!==false);
+// настройки
+$_POST=['pr'=>(string)$pid,'ai_key'=>'','ai_model'=>'my-model','ai_quality'=>'high','ai_size'=>'1536x1024'];call('pr_handle_save_ai');
+t('ai settings: empty key keeps old, others saved',$OPT['pr_ai_key']==='sk-test-ABCD1234'&&pr_ai_settings()===['model'=>'my-model','quality'=>'high','size'=>'1536x1024']);
+$_POST=['ai_key'=>'sk-new-9999','ai_model'=>'','ai_quality'=>'zzz','ai_size'=>'9x9'];call('pr_handle_save_ai');t('ai settings: new key, bad values fall back',$OPT['pr_ai_key']==='sk-new-9999'&&pr_ai_settings()['quality']==='medium'&&pr_ai_settings()['size']==='1024x1024'&&pr_ai_settings()['model']==='gpt-image-2.5-flare');
+$_POST=['ai_key'=>'','clear_key'=>'1'];call('pr_handle_save_ai');t('ai settings: key can be cleared',!isset($OPT['pr_ai_key']));
+// изтриване на продукт чисти снимките
+$DELATT=[];$free=7;$wpdb->insert('wp_pr_product_images',['product_id'=>$free,'attachment_id'=>555,'is_main'=>1,'prompt'=>'','created_at'=>'x']);$_POST=['id'=>(string)$free,'confirm'=>'1'];call('pr_handle_delete_product');t('delete product removes its images and media',!isset($wpdb->t['products'][$free])&&!array_filter($wpdb->t['product_images'],function($r)use($free){return $r->product_id==$free;})&&$DELATT===[555]);
 echo "ok=$ok bad=$bad\n";

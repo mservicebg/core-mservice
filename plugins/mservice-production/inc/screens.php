@@ -167,7 +167,7 @@ function pr_screen_product() {
 		echo '<div class="mfd-empty"><p>Продуктът не е намерен. <a href="' . esc_url( pr_url( 'products' ) ) . '">Към продуктите</a></p></div>';
 		return;
 	}
-	echo '<p><a href="' . esc_url( pr_url( 'products' ) ) . '">← Продукти</a></p>';
+	echo '<p><a href="' . esc_url( pr_url( 'products' ) ) . '">← Продукти</a>' . ( $p ? ' · <a class="mfd-btn mm-alt" href="' . esc_url( pr_url( 'images', array( 'pr' => $id ) ) ) . '">Снимки (' . count( pr_product_images( $id ) ) . ')</a>' : '' ) . '</p>';
 	echo pr_ref_datalist( $id );
 	pr_form_open( 'pr_save_product' );
 	echo '<input type="hidden" name="id" value="' . $id . '"><div class="mm-grid">';

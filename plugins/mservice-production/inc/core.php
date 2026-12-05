@@ -43,6 +43,16 @@ function pr_install() {
   PRIMARY KEY  (id),
   KEY brand (brand)
 ) ENGINE=InnoDB $cc;" );
+	dbDelta( 'CREATE TABLE ' . pr_table( 'product_images' ) . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  product_id bigint(20) unsigned NOT NULL,
+  attachment_id bigint(20) unsigned NOT NULL,
+  is_main tinyint(1) NOT NULL DEFAULT 0,
+  prompt varchar(600) NOT NULL DEFAULT '',
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY product_id (product_id)
+) ENGINE=InnoDB $cc;" );
 	dbDelta( 'CREATE TABLE ' . pr_table( 'product_lines' ) . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   product_id bigint(20) unsigned NOT NULL,

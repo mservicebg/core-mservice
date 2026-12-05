@@ -12,7 +12,7 @@ foreach ( array( 'save_product', 'delete_product', 'save_pers', 'delete_pers', '
 unset( $pr_a );
 
 function pr_messages() {
-	return array(
+	return apply_filters( 'pr_messages', array(
 		'saved'     => 'Записано.',
 		'deleted'   => 'Изтрито.',
 		'e_perm'    => 'Нямате право за това действие.',
@@ -29,7 +29,7 @@ function pr_messages() {
 		'e_cycle'   => 'Продуктът не може да съдържа себе си, пряко или през друг продукт.',
 		'e_dep'     => 'Липсва плъгинът „Материали“.',
 		'e_db'      => 'Записът не успя. Опитайте отново.',
-	);
+	 ) );
 }
 
 function pr_back( $screen, $code, array $args = array() ) {
@@ -234,6 +234,7 @@ function pr_handle_delete_product() {
 	if ( (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . pr_table( 'product_lines' ) . " WHERE kind='product' AND ref_id=%d", $id ) ) ) {
 		pr_back( 'product', 'e_usedp', array( 'pr' => $id ) );
 	}
+	pr_delete_product_images( $id );
 	$wpdb->delete( pr_table( 'product_lines' ), array( 'product_id' => $id ), array( '%d' ) );
 	$ok = $wpdb->delete( pr_table( 'products' ), array( 'id' => $id ), array( '%d' ) );
 	pr_back( 'products', false === $ok ? 'e_db' : 'deleted' );

@@ -42,3 +42,4 @@ tr.mm-low td{background:var(--err-bg)}
 #pr-live-cost,#pr-live-sug{font-weight:600;background:transparent}
 
 .pr-labrow{grid-template-columns:2fr 1fr 1fr}
+.pr-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px;margin-bottom:20px}.pr-shot{margin:0;background:var(--card,#1b1b1b);border-radius:10px;padding:8px}.pr-shot img{width:100%;height:auto;border-radius:8px;display:block}.pr-shot figcaption{font-size:12px;margin:6px 0}.pr-shot-act{display:flex;flex-direction:column;gap:6px}.pr-noimg{padding:30px 6px;text-align:center;font-size:12px}
