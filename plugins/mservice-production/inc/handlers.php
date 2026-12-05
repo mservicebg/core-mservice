@@ -6,7 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-foreach ( array( 'save_product', 'delete_product', 'save_pers', 'delete_pers' ) as $pr_a ) {
+foreach ( array( 'save_product', 'delete_product', 'save_pers', 'delete_pers', 'save_brands' ) as $pr_a ) {
 	add_action( 'admin_post_pr_' . $pr_a, 'pr_handle_' . $pr_a );
 }
 unset( $pr_a );
@@ -20,6 +20,7 @@ function pr_messages() {
 		'e_sku'     => 'Няма материал с такъв SKU.',
 		'e_pers'    => 'Персонализацията не е намерена.',
 		'e_qty'     => 'Количеството трябва да е над 0.',
+		'e_labor'   => 'Труд: минутите трябва да са над 0, а ставката не може да е отрицателна.',
 		'e_price'   => 'Невалидна цена или надценка.',
 		'e_confirm' => 'Потвърдете изтриването с отметката.',
 		'e_used'    => 'Персонализацията се ползва в продукти. Първо я махнете от тях.',
@@ -77,11 +78,29 @@ function pr_apply_line_edits( $table, $owner_col, $owner_id ) {
 		}
 		$upd[ (int) $lid ] = $q;
 	}
+	$rates  = 'product_id' === $owner_col ? pr_post_array( 'lab_rate' ) : array();
+	$labels = 'product_id' === $owner_col ? pr_post_array( 'lab_label' ) : array();
+	foreach ( $rates as $lid => $rv ) { // ставка на труд: проверка преди какъвто и да е запис
+		$rv = pr_num( is_scalar( $rv ) ? $rv : '' );
+		if ( ! is_numeric( $lid ) || null === $rv || $rv < 0 ) {
+			return false;
+		}
+	}
 	foreach ( $upd as $lid => $q ) {
 		if ( isset( $dels[ $lid ] ) ) {
 			$wpdb->delete( $table, array( 'id' => $lid, $owner_col => $owner_id ), array( '%d', '%d' ) );
 		} else {
-			$wpdb->update( $table, array( 'qty' => pr_dec( $q ) ), array( 'id' => $lid, $owner_col => $owner_id ), array( '%s' ), array( '%d', '%d' ) );
+			$set = array( 'qty' => pr_dec( $q ) );
+			$fmt = array( '%s' );
+			if ( isset( $rates[ $lid ] ) ) {
+				$set['rate'] = pr_dec( pr_num( $rates[ $lid ] ) );
+				$fmt[]       = '%s';
+			}
+			if ( isset( $labels[ $lid ] ) && is_scalar( $labels[ $lid ] ) ) {
+				$set['label'] = mb_substr( trim( sanitize_text_field( (string) $labels[ $lid ] ) ), 0, 190 );
+				$fmt[]        = '%s';
+			}
+			$wpdb->update( $table, $set, array( 'id' => $lid, $owner_col => $owner_id ), $fmt, array( '%d', '%d' ) );
 		}
 	}
 	return true;
@@ -142,7 +161,33 @@ function pr_handle_save_product() {
 			$adds[] = array( 'product', $ref[1], $q );
 		}
 	}
+	// Труд (свободни редове): описание, минути, ставка €/час.
+	$lab_l = pr_post_array( 'labor_label' );
+	$lab_m = pr_post_array( 'labor_min' );
+	$lab_r = pr_post_array( 'labor_rate' );
+	$labor = array();
+	$last  = null;
+	foreach ( $lab_m as $i => $mraw ) {
+		$lbl = isset( $lab_l[ $i ] ) && is_scalar( $lab_l[ $i ] ) ? trim( sanitize_text_field( (string) $lab_l[ $i ] ) ) : '';
+		$mv  = is_scalar( $mraw ) ? trim( (string) $mraw ) : '';
+		if ( '' === $lbl && '' === $mv ) {
+			continue;
+		}
+		$mn = pr_num( $mv );
+		$rt = pr_num( isset( $lab_r[ $i ] ) && is_scalar( $lab_r[ $i ] ) ? $lab_r[ $i ] : '0' );
+		if ( null === $mn || $mn <= 0 || null === $rt || $rt < 0 ) {
+			pr_back( $scr, 'e_labor', $args );
+		}
+		$labor[] = array( mb_substr( '' === $lbl ? 'Труд' : $lbl, 0, 190 ), $mn, $rt );
+		$last    = $rt > 0 ? $rt : $last;
+	}
+	$brand = trim( sanitize_text_field( (string) pr_post( 'brand' ) ) );
+	if ( '' !== $brand && ! in_array( $brand, pr_brands(), true ) ) {
+		$old = $id ? (string) $wpdb->get_var( $wpdb->prepare( 'SELECT brand FROM ' . pr_table( 'products' ) . ' WHERE id=%d', $id ) ) : '';
+		$brand = $old === $brand ? $brand : ''; // непознат бранд се пази само ако вече е записан така
+	}
 	$data = array(
+		'brand'       => mb_substr( $brand, 0, 60 ),
 		'name'        => mb_substr( $name, 0, 190 ),
 		'note'        => sanitize_textarea_field( (string) pr_post( 'note' ) ),
 		'markup_pct'  => pr_dec( $markup, 2 ),
@@ -165,6 +210,12 @@ function pr_handle_save_product() {
 	}
 	foreach ( $adds as $a ) {
 		$wpdb->insert( pr_table( 'product_lines' ), array( 'product_id' => $id, 'kind' => $a[0], 'ref_id' => $a[1], 'qty' => pr_dec( $a[2] ) ) );
+	}
+	foreach ( $labor as $lb ) {
+		$wpdb->insert( pr_table( 'product_lines' ), array( 'product_id' => $id, 'kind' => 'labor', 'ref_id' => 0, 'qty' => pr_dec( $lb[1] ), 'label' => $lb[0], 'rate' => pr_dec( $lb[2] ) ) );
+	}
+	if ( null !== $last ) {
+		update_option( 'pr_last_rate', pr_dec( $last, 2 ), false );
 	}
 	if ( '1' === (string) pr_post( 'use_suggested' ) ) {
 		$bd = pr_product_breakdown( $id );
@@ -244,4 +295,19 @@ function pr_handle_delete_pers() {
 	$wpdb->delete( pr_table( 'pers_lines' ), array( 'pers_id' => $id ), array( '%d' ) );
 	$ok = $wpdb->delete( pr_table( 'pers' ), array( 'id' => $id ), array( '%d' ) );
 	pr_back( 'pers', false === $ok ? 'e_db' : 'deleted' );
+}
+
+
+/** Списък на брандовете: по един на ред. Премахване от списъка не пипа продуктите (името остава записано). */
+function pr_handle_save_brands() {
+	pr_guard( 'pr_save_brands' );
+	$out = array();
+	foreach ( preg_split( '/\r?\n/', (string) pr_post( 'brands' ) ) as $b ) {
+		$b = mb_substr( trim( sanitize_text_field( $b ) ), 0, 60 );
+		if ( '' !== $b && ! in_array( $b, $out, true ) ) {
+			$out[] = $b;
+		}
+	}
+	update_option( 'pr_brands', array_slice( $out, 0, 12 ), false );
+	pr_back( 'products', 'saved' );
 }

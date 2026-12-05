@@ -40,3 +40,5 @@ tr.mm-low td{background:var(--err-bg)}
 
 .pr-live{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end;margin:8px 0 12px}.pr-live .mm-hint{grid-column:1/-1;margin:0}
 #pr-live-cost,#pr-live-sug{font-weight:600;background:transparent}
+
+.pr-labrow{grid-template-columns:2fr 1fr 1fr}

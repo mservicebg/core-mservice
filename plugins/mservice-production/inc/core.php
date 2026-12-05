@@ -37,9 +37,11 @@ function pr_install() {
   note text NULL,
   markup_pct decimal(8,2) NOT NULL DEFAULT 0,
   final_price decimal(18,4) NULL DEFAULT NULL,
+  brand varchar(60) NOT NULL DEFAULT '',
   active tinyint(1) NOT NULL DEFAULT 1,
   created_at datetime NOT NULL,
-  PRIMARY KEY  (id)
+  PRIMARY KEY  (id),
+  KEY brand (brand)
 ) ENGINE=InnoDB $cc;" );
 	dbDelta( 'CREATE TABLE ' . pr_table( 'product_lines' ) . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -47,6 +49,8 @@ function pr_install() {
   kind varchar(8) NOT NULL DEFAULT 'variant',
   ref_id bigint(20) unsigned NOT NULL,
   qty decimal(18,4) NOT NULL DEFAULT 1,
+  label varchar(190) NOT NULL DEFAULT '',
+  rate decimal(18,4) NOT NULL DEFAULT 0,
   PRIMARY KEY  (id),
   KEY product_id (product_id)
 ) ENGINE=InnoDB $cc;" );
@@ -57,6 +61,15 @@ function pr_maybe_upgrade() {
 	if ( get_option( 'pr_db_version' ) !== PR_DB_VERSION ) {
 		pr_install();
 	}
+}
+
+/** Брандове (за разделяне на готовите продукти). Редактират се от списъка с продукти. */
+function pr_brands() {
+	$b = get_option( 'pr_brands', null );
+	if ( ! is_array( $b ) ) {
+		$b = array( 'Мсервиз', 'Euforia', 'Brandero' );
+	}
+	return array_values( array_filter( array_map( 'strval', $b ), 'strlen' ) );
 }
 
 function pr_url( $screen = 'products', array $args = array() ) {
@@ -144,6 +157,12 @@ function pr_product_breakdown( $id, $depth = 0, array $trail = array() ) {
 			$row['unit_cost'] = $c[0];
 			$row['bad']  = ! $p || $c[1] > 0 || $c[0] <= 0;
 			$row['unit'] = 'бр';
+		} elseif ( 'labor' === $l->kind ) {
+			// Труд: количество = минути, ставка = €/час. Цена на минута = ставка / 60.
+			$row['name']      = '' !== (string) $l->label ? (string) $l->label : 'Труд';
+			$row['unit']      = 'мин';
+			$row['unit_cost'] = (float) $l->rate / 60;
+			$row['bad']       = (float) $l->rate <= 0;
 		} elseif ( 'product' === $l->kind ) {
 			// Комплект: готов продукт вътре в друг. Цената е себестойността на вложения продукт.
 			$cp          = $wpdb->get_row( $wpdb->prepare( 'SELECT id, name FROM ' . pr_table( 'products' ) . ' WHERE id=%d', (int) $l->ref_id ) );

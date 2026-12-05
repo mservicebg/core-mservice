@@ -92,6 +92,12 @@
 			var id = (q.name.match(/\[(\d+)\]/) || [])[1];
 			var del = form.querySelector('input[name="del[' + id + ']"]');
 			if (del && del.checked) { return; }
+			var rate = form.querySelector('input[name="lab_rate[' + id + ']"]');
+			if (rate) { // ред труд: минути × ставка/60
+				sum += num(q.value) * num(rate.value) / 60;
+				if (num(rate.value) <= 0) { bad++; }
+				return;
+			}
 			sum += num(q.value) * parseFloat(q.getAttribute('data-cost') || '0');
 			if (q.getAttribute('data-bad') === '1') { bad++; }
 		});
@@ -103,6 +109,14 @@
 			if (hit === false) { unknown.push(r.value.trim()); return; }
 			sum += num(qv ? qv.value : 0) * hit[0];
 			if (hit[2]) { bad++; }
+		});
+		form.querySelectorAll('input[name^="labor_min["]').forEach(function (m) {
+			var i = (m.name.match(/\[(\d+)\]/) || [])[1];
+			var rt = form.querySelector('input[name="labor_rate[' + i + ']"]');
+			var mins = num(m.value);
+			if (mins <= 0) { return; }
+			sum += mins * num(rt ? rt.value : 0) / 60;
+			if (!rt || num(rt.value) <= 0) { bad++; }
 		});
 		var cost = ceilCents(sum);
 		var mk = Math.max(0, num((form.querySelector('input[name="markup"]') || {}).value));
