@@ -133,13 +133,44 @@ function pr_ai_read_upload( $field, $out_field ) {
 	if ( ! apply_filters( 'pr_ai_is_uploaded', is_uploaded_file( $tmp ), $tmp ) ) {
 		return false;
 	}
-	$bytes = file_get_contents( $tmp );
-	$info  = false === $bytes ? false : @getimagesizefromstring( $bytes ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
-	$ext   = array( 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp' );
+	return pr_ai_file_part( file_get_contents( $tmp ), $field, $out_field );
+}
+
+/** Байтове на снимка -> част за заявката (само JPG/PNG/WebP, до 8 MB) или false. */
+function pr_ai_file_part( $bytes, $name, $out_field ) {
+	$info = ( false === $bytes || '' === $bytes || strlen( $bytes ) > PR_AI_MAX_BYTES ) ? false : @getimagesizefromstring( $bytes ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+	$ext  = array( 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp' );
 	if ( ! $info || ! isset( $ext[ $info['mime'] ] ) ) {
 		return false;
 	}
-	return array( 'field' => $out_field, 'name' => $field . '.' . $ext[ $info['mime'] ], 'mime' => $info['mime'], 'bytes' => $bytes );
+	return array( 'field' => $out_field, 'name' => $name . '.' . $ext[ $info['mime'] ], 'mime' => $info['mime'], 'bytes' => $bytes );
+}
+
+/**
+ * Снимките на материалите, вложени в продукта: attachment id => име. Само от директните редове
+ * с материал (вариантът има предимство пред снимката на материала).
+ */
+function pr_product_source_photos( $product_id ) {
+	$out = array();
+	if ( ! function_exists( 'mm_get_variant_rows' ) ) {
+		return $out;
+	}
+	foreach ( pr_product_lines( $product_id ) as $l ) {
+		if ( 'variant' !== $l->kind ) {
+			continue;
+		}
+		$rows = mm_get_variant_rows( array( 'id' => (int) $l->ref_id ), 1 );
+		if ( ! $rows ) {
+			continue;
+		}
+		$r   = $rows[0];
+		$own = isset( $r->photo_id ) ? (int) $r->photo_id : 0;
+		$att = $own > 0 ? $own : ( isset( $r->mphoto ) ? (int) $r->mphoto : 0 );
+		if ( $att > 0 && ! isset( $out[ $att ] ) ) {
+			$out[ $att ] = $r->mname . ( '' !== (string) $r->label ? ' · ' . $r->label : '' );
+		}
+	}
+	return $out;
 }
 
 /** Записва в Медия. Връща attachment id или 0. */
@@ -192,6 +223,12 @@ function pr_handle_gen_image() {
 		pr_back( 'images', 'e_ailimit', $args );
 	}
 	$ref = pr_ai_read_upload( 'ref_image', 'image[]' );
+	if ( null === $ref ) { // не е качена снимка -> снимката на вложения материал (само от този продукт)
+		$src  = (int) pr_post( 'src_att', 0 );
+		$srcs = pr_product_source_photos( $pid );
+		$path = $src > 0 && isset( $srcs[ $src ] ) ? get_attached_file( $src ) : '';
+		$ref  = $path && is_readable( $path ) ? pr_ai_file_part( file_get_contents( $path ), 'ref_image', 'image[]' ) : false;
+	}
 	if ( ! $ref ) {
 		pr_back( 'images', 'e_aiimg', $args );
 	}
@@ -322,7 +359,18 @@ function pr_screen_images() {
 	echo '<form method="post" class="mm-form" enctype="multipart/form-data" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="pr_gen_image">';
 	wp_nonce_field( 'pr_gen_image' );
 	echo '<input type="hidden" name="pr" value="' . $pid . '"><div class="mm-grid">';
-	echo '<label>Снимка на артикула (празния)<input class="mfd-field" type="file" name="ref_image" accept="image/jpeg,image/png,image/webp" required></label>';
+	$srcs = pr_product_source_photos( $pid );
+	if ( $srcs ) {
+		echo '<div class="mm-wide"><span class="mm-hint">Снимка на артикула – от вложените материали (или качете своя по-долу):</span><div class="pr-gallery pr-src">';
+		$first = true;
+		foreach ( $srcs as $att => $nm ) {
+			$u = function_exists( 'wp_get_attachment_image_url' ) ? wp_get_attachment_image_url( $att, 'thumbnail' ) : '';
+			echo '<label class="pr-shot"><input type="radio" name="src_att" value="' . (int) $att . '"' . ( $first ? ' checked' : '' ) . '>' . ( $u ? '<img src="' . esc_url( $u ) . '" alt="" loading="lazy">' : '' ) . '<figcaption>' . esc_html( $nm ) . '</figcaption></label>';
+			$first = false;
+		}
+		echo '</div></div>';
+	}
+	echo '<label>' . ( $srcs ? 'Или качете друга снимка на артикула' : 'Снимка на артикула (празния)' ) . '<input class="mfd-field" type="file" name="ref_image" accept="image/jpeg,image/png,image/webp"' . ( $srcs ? '' : ' required' ) . '></label>';
 	echo '<label>Дизайн / лого (по избор)<input class="mfd-field" type="file" name="design_image" accept="image/jpeg,image/png,image/webp"></label>';
 	echo '<label class="mm-wide">Допълнителни указания (по избор, по-добре на английски)<textarea class="mfd-field" name="extra" rows="2" maxlength="600" placeholder="напр. on a wooden table, warm light"></textarea></label></div>';
 	echo '<button class="mfd-btn" type="submit" onclick="this.disabled=true;this.textContent=\'Генерира се…\';this.form.submit();">Генерирай</button></form>';

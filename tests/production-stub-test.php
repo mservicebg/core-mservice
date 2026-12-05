@@ -6,7 +6,7 @@ $_GET=[];$_POST=[];
 function plugin_dir_path($f){return dirname($f).'/';} function plugin_dir_url($f){return 'https://x/';}
 function register_activation_hook(){} function add_action(){} $FILT=[];function add_filter($h,$f){global $FILT;$FILT[$h][]=$f;} function apply_filters($h,$v,...$a){global $FILT;foreach($FILT[$h]??[] as $f)$v=$f($v,...$a);return $v;}
 $TRANS=[];function set_transient($k,$v,$t=0){global $TRANS;$TRANS[$k]=$v;} function get_transient($k){global $TRANS;return $TRANS[$k]??false;} function get_current_user_id(){return 1;} function delete_option($k){global $OPT;unset($OPT[$k]);} function mysql2date($f,$d){return $d;}
-$DELATT=[];function wp_delete_attachment($i,$f=false){global $DELATT;$DELATT[]=$i;return true;} function wp_get_attachment_image_url($i,$s=''){return 'https://x/u/'.$i.'-m.png';} function wp_get_attachment_url($i){return 'https://x/u/'.$i.'.png';}
+$DELATT=[];function wp_delete_attachment($i,$f=false){global $DELATT;$DELATT[]=$i;return true;} function wp_get_attachment_image_url($i,$s=''){return 'https://x/u/'.$i.'-m.png';} function get_attached_file($i){return sys_get_temp_dir().'/att-'.$i.'.jpg';} function wp_get_attachment_url($i){return 'https://x/u/'.$i.'.png';}
 $ATT=0;$UPLOAD_ERR=false;function wp_upload_bits($n,$d,$b){global $UPLOAD_ERR;if($UPLOAD_ERR)return ['error'=>'disk'];$f=sys_get_temp_dir().'/'.$n;file_put_contents($f,$b);return ['file'=>$f,'url'=>'https://x/u/'.$n,'error'=>false];} function wp_insert_attachment($a,$f){global $ATT;return ++$ATT+100;} function wp_update_attachment_metadata($i,$m){}
 $HTTP=null;$HTTPCALLS=[];function wp_remote_post($u,$a){global $HTTP,$HTTPCALLS;$HTTPCALLS[]=[$u,$a];return $HTTP($u,$a);} function wp_remote_retrieve_response_code($r){return $r['code'];} function wp_remote_retrieve_body($r){return $r['body'];}
 function esc_html($s){return htmlspecialchars((string)$s,ENT_QUOTES);} function esc_attr($s){return esc_html($s);} function esc_url($s){return esc_html($s);}
@@ -22,7 +22,7 @@ function wp_safe_redirect($u){global $redir;$redir=$u;throw new RuntimeException
 require '/home/claude/core-mservice/plugins/mservice-materials/inc/calc.php';
 function mm_table($n){global $wpdb;return $wpdb->prefix.'mm_'.$n;}
 $VROWS=[
- 1=>(object)['id'=>1,'sku'=>'MP-BLOP-013-БЯЛ','label'=>'БЯЛ','mname'=>'Химикалка - BLOP-013','kind'=>'stock','base_unit'=>'бр','avg_cost'=>'0.501040','price_gross'=>0,'purchase_size'=>1],
+ 1=>(object)['id'=>1,'photo_id'=>0,'mphoto'=>321,'sku'=>'MP-BLOP-013-БЯЛ','label'=>'БЯЛ','mname'=>'Химикалка - BLOP-013','kind'=>'stock','base_unit'=>'бр','avg_cost'=>'0.501040','price_gross'=>0,'purchase_size'=>1],
  2=>(object)['id'=>2,'sku'=>'УСЛ-ЛАЗЕР','label'=>'','mname'=>'Лазерно гравиране','kind'=>'service','base_unit'=>'мин','avg_cost'=>'0','price_gross'=>'9','purchase_size'=>60],
  3=>(object)['id'=>3,'sku'=>'КУТ-0001','label'=>'','mname'=>'Кутийка','kind'=>'stock','base_unit'=>'бр','avg_cost'=>'0.40','price_gross'=>0,'purchase_size'=>1],
  4=>(object)['id'=>4,'sku'=>'БЕЗ-ЦЕНА','label'=>'','mname'=>'Без цена','kind'=>'stock','base_unit'=>'бр','avg_cost'=>'0','price_gross'=>0,'purchase_size'=>1],
@@ -218,6 +218,15 @@ t('ai: set main moves the flag',$wpdb->t['product_images'][$ids[1]]->is_main===1
 $_POST=['pr'=>(string)$pid,'image_id'=>'77'];$u=call('pr_handle_main_image');t('ai: main of unknown image',strpos($u,'e_aiimgid')!==false);
 $_POST=['pr'=>(string)$pid,'image_id'=>(string)$ids[1]];$u=call('pr_handle_delete_image');t('ai: delete needs confirm',strpos($u,'e_confirm')!==false&&count($wpdb->t['product_images'])===2);
 $_POST['confirm']='1';$DELATT=[];call('pr_handle_delete_image');t('ai: delete removes row + media, other becomes main',count($wpdb->t['product_images'])===1&&count($DELATT)===1&&reset($wpdb->t['product_images'])->is_main===1);
+
+// снимка от вложения материал (без качване)
+file_put_contents(sys_get_temp_dir().'/att-321.jpg',$jpgb);
+t('source photos: variant -> material photo',pr_product_source_photos($pid)===[321=>'Химикалка - BLOP-013 · БЯЛ']);
+$HTTPCALLS=[];$_FILES=[];$_POST=['pr'=>(string)$pid,'src_att'=>'321'];$n=count($wpdb->t['product_images']);$u=call('pr_handle_gen_image');
+t('ai: material photo used as reference (one image[])',strpos($u,'pr_ok=saved')!==false&&count($wpdb->t['product_images'])===$n+1&&substr_count($HTTPCALLS[0][1]['body'],'name="image[]"')===1&&strpos($HTTPCALLS[0][1]['body'],'filename="ref_image.jpg"')!==false);
+$HTTPCALLS=[];$_POST=['pr'=>(string)$pid,'src_att'=>'999'];$u=call('pr_handle_gen_image');t('ai: foreign attachment id refused, no HTTP',strpos($u,'e_aiimg')!==false&&!$HTTPCALLS);
+$_FILES=['ref_image'=>$fl($tmpbad)];$_POST=['pr'=>(string)$pid,'src_att'=>'321'];$u=call('pr_handle_gen_image');t('ai: bad upload is not silently replaced by material photo',strpos($u,'e_aiimg')!==false&&!$HTTPCALLS);$_FILES=[];
+$_GET=['pr'=>(string)$pid];ob_start();pr_screen_images();$h=ob_get_clean();t('ai screen: material photo radio, upload optional',strpos($h,'name="src_att" value="321" checked')!==false&&strpos($h,'name="ref_image" accept="image/jpeg,image/png,image/webp">')!==false);
 // екран
 ob_start();$_GET=['pr'=>(string)$pid];pr_screen_images();$h=ob_get_clean();
 t('ai screen: gallery, form multipart, settings, key not echoed',strpos($h,'class="pr-shot"')!==false&&strpos($h,'enctype="multipart/form-data"')!==false&&strpos($h,'name="ref_image"')!==false&&strpos($h,'sk-test-ABCD1234')===false&&strpos($h,'…1234')!==false&&strpos($h,'name="ai_model"')!==false);
