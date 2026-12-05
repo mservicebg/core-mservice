@@ -365,6 +365,34 @@ function mm_handle_import_apply() {
 	$mi   = 0;
 	$ct_n = 0;
 	$by_url = array();
+	$GLOBALS['mm_img_notes'] = array();
+	// Снимка за ред: от каталога на доставчика (един адрес = едно теглене), иначе вградената от PDF. Връща id на файл или 0.
+	$get_photo = function ( $r ) use ( &$ct_n, &$by_url, $use_ct, $imp ) {
+		$photo = 0;
+		if ( $use_ct && ! empty( $r['product'] ) && isset( $by_url[ $r['product'] ] ) ) {
+			return (int) $by_url[ $r['product'] ];
+		}
+		if ( $use_ct && $ct_n < 8 && ! empty( $r['product'] ) ) {
+			$ct_n++;
+			$bytes = call_user_func( ! empty( $imp['image'] ) ? $imp['image'] : 'mm_maxpen_catalog_bytes', $r['product'], $r['model'], $r['code'] );
+			if ( '' !== $bytes ) {
+				$photo = mm_import_save_image( $bytes, $r['model'] . ' ' . $r['color'] );
+				if ( $photo ) {
+					$by_url[ $r['product'] ] = $photo;
+				} else {
+					$GLOBALS['mm_img_notes'][] = 'Снимката от каталога не е jpg/png/webp до 5 МБ.';
+				}
+			}
+		} elseif ( $use_ct && ! empty( $r['product'] ) && $ct_n >= 8 ) {
+			$GLOBALS['mm_img_notes'][] = 'Над 8 различни артикула/цвята: останалите без снимка (качете същата поръчка пак, за да се опитат отново).';
+		} elseif ( $use_ct && empty( $r['product'] ) ) {
+			$GLOBALS['mm_img_notes'][] = 'Няма адрес на артикул в PDF-а за ' . $r['model'] . '.';
+		}
+		if ( ! $photo && ! empty( $r['embedded'] ) ) {
+			$photo = mm_import_save_image( (string) base64_decode( $r['embedded'], true ), $r['model'] . ' ' . $r['color'] );
+		}
+		return (int) $photo;
+	};
 	foreach ( $plan['models'] as $model => $g ) {
 		$mid = (int) $g['material_id'];
 		$nm  = isset( $names[ $mi ] ) && is_scalar( $names[ $mi ] ) ? trim( sanitize_text_field( (string) $names[ $mi ] ) ) : '';
@@ -429,22 +457,15 @@ function mm_handle_import_apply() {
 				$vid = (int) $free->id;
 				$wpdb->update( mm_table( 'variants' ), array( 'supplier_code' => (string) $r['code'] ), array( 'id' => $vid ), array( '%s' ), array( '%d' ) );
 				$stat['new_var']++;
-				$photo = 0;
-				if ( $use_ct && ! empty( $r['product'] ) && isset( $by_url[ $r['product'] ] ) ) {
-					$photo = (int) $by_url[ $r['product'] ]; // същият артикул и цвят (друг размер): същата снимка, без ново теглене
-				} elseif ( $use_ct && $ct_n < 8 && ! empty( $r['product'] ) ) {
-					$ct_n++;
-					$bytes = call_user_func( ! empty( $imp['image'] ) ? $imp['image'] : 'mm_maxpen_catalog_bytes', $r['product'], $r['model'], $r['code'] );
-					if ( '' !== $bytes ) {
-						$photo = mm_import_save_image( $bytes, $r['model'] . ' ' . $r['color'] );
-						if ( $photo ) {
-							$by_url[ $r['product'] ] = $photo;
-						}
-					}
+				$photo = $get_photo( $r );
+				if ( $photo ) {
+					$wpdb->update( mm_table( 'variants' ), array( 'photo_id' => $photo ), array( 'id' => $vid ), array( '%d' ), array( '%d' ) );
+					$wpdb->query( $wpdb->prepare( 'UPDATE ' . mm_table( 'materials' ) . ' SET photo_id=%d WHERE id=%d AND photo_id=0', $photo, $mid ) );
+					$stat['photos']++;
 				}
-				if ( ! $photo && ! empty( $r['embedded'] ) ) {
-					$photo = mm_import_save_image( (string) base64_decode( $r['embedded'], true ), $r['model'] . ' ' . $r['color'] );
-				}
+			} elseif ( $use_ct && $r['hit'] && ! (int) $r['hit']->photo_id ) {
+				// вариантът съществува без снимка (напр. първото теглене е пропаднало): опит отново
+				$photo = $get_photo( $r );
 				if ( $photo ) {
 					$wpdb->update( mm_table( 'variants' ), array( 'photo_id' => $photo ), array( 'id' => $vid ), array( '%d' ), array( '%d' ) );
 					$wpdb->query( $wpdb->prepare( 'UPDATE ' . mm_table( 'materials' ) . ' SET photo_id=%d WHERE id=%d AND photo_id=0', $photo, $mid ) );
@@ -476,6 +497,8 @@ function mm_handle_import_apply() {
 			$wpdb->update( mm_table( 'materials' ), array( 'price_with_vat' => 1, 'price_net' => mm_dec( $p['net'] ), 'price_vat' => mm_dec( $p['vat'] ), 'price_gross' => mm_dec( $p['gross'] ) ), array( 'id' => $mid ) );
 		}
 	}
+
+	$stat['notes'] = array_values( array_unique( isset( $GLOBALS['mm_img_notes'] ) ? (array) $GLOBALS['mm_img_notes'] : array() ) );
 
 	// Разходът се записва само ако всички редове са заприходени (иначе повторно пускане довършва).
 	$stat['finance'] = '';
@@ -571,6 +594,9 @@ function mm_screen_import() {
 	if ( is_array( $res ) ) {
 		$s = $res['stat'];
 		echo '<div class="mfd-alert mm-ok" role="status"><strong>' . esc_html( $res['ref'] ) . '</strong>: нови материали ' . (int) $s['new_mat'] . ', нови варианти ' . (int) $s['new_var'] . ', заприходени реда ' . (int) $s['moved'] . ', пропуснати (вече заприходени) ' . (int) $s['skipped'] . ', снимки ' . (int) $s['photos'] . '. Разход във Финанси: ' . esc_html( array( 'ok' => 'записан', 'exists' => 'вече съществуваше', 'err' => 'ГРЕШКА', '' => 'не е записан (има грешки)' )[ $s['finance'] ] ) . '.</div>';
+		if ( ! empty( $s['notes'] ) ) {
+			echo '<div class="mfd-alert mfd-alert-err"><strong>Снимки:</strong> ' . esc_html( implode( ' · ', $s['notes'] ) ) . '</div>';
+		}
 		foreach ( $s['errors'] as $e ) {
 			echo '<div class="mfd-alert mfd-alert-err">' . esc_html( $e ) . '</div>';
 		}
@@ -644,11 +670,11 @@ function mm_import_preview( $token, array $st ) {
 			$r   = $plan['rows'][ $ri ];
 			$img = ! empty( $r['embedded'] ) ? '<img src="data:image/png;base64,' . esc_attr( $r['embedded'] ) . '" alt="" width="40" height="40">' : '<span class="mm-nophoto">▤</span>';
 			if ( $r['hit'] ) {
-				$status = $r['done'] ? 'вече заприходено' : 'съществува (' . $r['hit']->sku . ') → +' . $r['qty'];
+				$status = $r['done'] ? 'вече заприходено' . ( ! empty( $imp['catalog'] ) && ! (int) $r['hit']->photo_id ? ' · без снимка: ще се опита пак' : '' ) : 'съществува (' . $r['hit']->sku . ') → +' . $r['qty'];
 			} else {
 				$status = 'нов вариант';
 			}
-			echo '<tr><td><input type="checkbox" name="pick[' . (int) $ri . ']" value="1"' . ( $r['done'] ? '' : ' checked' ) . ' aria-label="Внеси"></td><td>' . $img . '</td><td>' . esc_html( $r['code'] ) . '</td><td>' . esc_html( $r['color'] ) . '</td><td class="num">' . (int) $r['qty'] . '</td><td class="num">' . esc_html( mm_money( $r['total'] ) ) . '</td><td class="num">' . esc_html( mm_cost_fmt( $r['cost'] ) ) . '</td><td>' . esc_html( $status ) . '</td></tr>';
+			echo '<tr><td><input type="checkbox" name="pick[' . (int) $ri . ']" value="1"' . ( $r['done'] && ! ( ! empty( $imp['catalog'] ) && $r['hit'] && ! (int) $r['hit']->photo_id ) ? '' : ' checked' ) . ' aria-label="Внеси"></td><td>' . $img . '</td><td>' . esc_html( $r['code'] ) . '</td><td>' . esc_html( $r['color'] ) . '</td><td class="num">' . (int) $r['qty'] . '</td><td class="num">' . esc_html( mm_money( $r['total'] ) ) . '</td><td class="num">' . esc_html( mm_cost_fmt( $r['cost'] ) ) . '</td><td>' . esc_html( $status ) . '</td></tr>';
 		}
 		echo '</tbody></table></div>';
 		$mi++;

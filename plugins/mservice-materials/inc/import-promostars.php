@@ -146,6 +146,23 @@ final class MM_Promostars {
 		return $rows;
 	}
 
+	/** Кандидати от WooCommerce Store API (JSON масив с продукти): images[].src. */
+	public static function api_candidates( $json ) {
+		$d   = json_decode( (string) $json, true );
+		$out = array();
+		if ( is_array( $d ) ) {
+			foreach ( $d as $p ) {
+				foreach ( isset( $p['images'] ) && is_array( $p['images'] ) ? $p['images'] : array() as $im ) {
+					if ( ! empty( $im['src'] ) && preg_match( '~^https://[^\s"\'<>]+\.(?:jpe?g|png|webp)(?:\?[^\s"\'<>]*)?$~i', $im['src'] ) ) {
+						$out[] = $im['src'];
+					}
+				}
+				break;
+			}
+		}
+		return array_values( array_unique( $out ) );
+	}
+
 	/** Кандидати за снимка от HTML на артикул (WooCommerce): вариация по цвят, после og:image, после основната снимка. */
 	public static function image_candidates( $html, $color_slug ) {
 		$out = array();
@@ -165,8 +182,10 @@ final class MM_Promostars {
 				}
 			}
 		}
-		if ( preg_match( '/<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']/i', $html, $m ) ) {
-			$out[] = html_entity_decode( $m[1], ENT_QUOTES, 'UTF-8' );
+		foreach ( array( '/<meta[^>]+property=["\']og:image(?::secure_url)?["\'][^>]+content=["\']([^"\']+)["\']/i', '/<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image(?::secure_url)?["\']/i' ) as $re ) {
+			if ( preg_match( $re, $html, $m ) ) {
+				$out[] = html_entity_decode( $m[1], ENT_QUOTES, 'UTF-8' );
+			}
 		}
 		if ( preg_match( '/<img[^>]+class=["\'][^"\']*wp-post-image[^"\']*["\'][^>]*>/i', $html, $m ) ) {
 			foreach ( array( 'data-large_image', 'data-src', 'src' ) as $k ) {
@@ -191,29 +210,67 @@ function mm_promostars_read( $file ) {
 	return $d;
 }
 
-/** Снимка от страницата на артикула. Връща байтове или ''. Същите адреси (цвят) се теглят веднъж. */
+/** Бележка за причина, показвана след импорта (само уникални). */
+function mm_img_note( $text ) {
+	$GLOBALS['mm_img_notes'][] = $text;
+}
+
+/** HTTP заявка към promostars.bg с ясен User-Agent; връща [код, тяло] или [0, причина]. */
+function mm_promostars_get( $url, $limit = 2500000, $timeout = 8 ) {
+	$res = wp_safe_remote_get(
+		$url,
+		array(
+			'timeout'             => $timeout,
+			'redirection'         => 3,
+			'limit_response_size' => $limit,
+			'user-agent'          => 'Mozilla/5.0 (compatible; MserviceERP; +https://core.mservice.bg)',
+			'headers'             => array( 'Accept-Language' => 'bg,en;q=0.8', 'Referer' => 'https://promostars.bg/' ),
+		)
+	);
+	if ( is_wp_error( $res ) ) {
+		return array( 0, $res->get_error_message() );
+	}
+	return array( (int) wp_remote_retrieve_response_code( $res ), (string) wp_remote_retrieve_body( $res ) );
+}
+
+/** Снимка за артикул: 1) страницата му, 2) WooCommerce Store API. Връща байтове или ''. Един адрес = едно теглене. */
 function mm_promostars_image( $url, $model, $code ) {
 	static $cache = array();
 	$u = (string) $url;
-	if ( ! preg_match( '~^https://promostars\.bg/product/~', $u ) ) {
+	if ( ! preg_match( '~^https://promostars\.bg/product/([^/?#]+)~', $u, $sm ) ) {
 		return '';
 	}
 	if ( isset( $cache[ $u ] ) ) {
 		return $cache[ $u ];
 	}
 	$cache[ $u ] = '';
-	$res = wp_safe_remote_get( $u, array( 'timeout' => 8, 'redirection' => 2, 'limit_response_size' => 2500000 ) );
-	if ( is_wp_error( $res ) || 200 !== (int) wp_remote_retrieve_response_code( $res ) ) {
-		return '';
-	}
 	parse_str( (string) wp_parse_url( $u, PHP_URL_QUERY ), $q );
-	$cs = isset( $q['attribute_pa_color'] ) ? strtolower( (string) $q['attribute_pa_color'] ) : '';
-	foreach ( array_slice( MM_Promostars::image_candidates( wp_remote_retrieve_body( $res ), $cs ), 0, 2 ) as $iu ) {
-		$img = wp_safe_remote_get( $iu, array( 'timeout' => 6, 'redirection' => 2, 'limit_response_size' => 5 * MB_IN_BYTES ) );
-		if ( ! is_wp_error( $img ) && 200 === (int) wp_remote_retrieve_response_code( $img ) ) {
-			$cache[ $u ] = (string) wp_remote_retrieve_body( $img );
-			break;
+	$cs   = isset( $q['attribute_pa_color'] ) ? strtolower( (string) $q['attribute_pa_color'] ) : '';
+	$cand = array();
+	list( $code1, $body ) = mm_promostars_get( $u );
+	if ( 200 === $code1 ) {
+		$cand = MM_Promostars::image_candidates( $body, $cs );
+		if ( ! $cand ) {
+			mm_img_note( 'Страницата ' . $sm[1] . ' се чете, но не е намерена снимка в нея.' );
+		}
+	} else {
+		mm_img_note( 'Страница на артикул: ' . ( $code1 ? 'HTTP ' . $code1 : $body ) . ' (' . $sm[1] . ').' );
+	}
+	if ( ! $cand ) {
+		list( $code2, $json ) = mm_promostars_get( 'https://promostars.bg/wp-json/wc/store/v1/products?slug=' . rawurlencode( $sm[1] ), 1500000, 8 );
+		if ( 200 === $code2 ) {
+			$cand = MM_Promostars::api_candidates( $json );
+		} elseif ( $code2 ) {
+			mm_img_note( 'Store API: HTTP ' . $code2 . '.' );
 		}
 	}
-	return $cache[ $u ];
+	foreach ( array_slice( $cand, 0, 3 ) as $iu ) {
+		list( $ic, $ib ) = mm_promostars_get( $iu, 5 * MB_IN_BYTES, 8 );
+		if ( 200 === $ic && '' !== $ib ) {
+			$cache[ $u ] = $ib;
+			return $ib;
+		}
+		mm_img_note( 'Снимка: ' . ( $ic ? 'HTTP ' . $ic : $ib ) . '.' );
+	}
+	return '';
 }

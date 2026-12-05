@@ -137,8 +137,11 @@ $_POST=['type'=>'income','amount'=>'10,50','date'=>'2026-12-01','category'=>'Т�
 
 // --- Promostars: цял поток (синтетични данни, снимките са подставени)
 $GLOBALS['FETCH']=[];
-function wp_safe_remote_get($u,$a=[]){$GLOBALS['FETCH'][]=$u;if(strpos($u,'/product/')!==false){$slug=basename(rtrim(parse_url($u,PHP_URL_PATH),'/'));return ['code'=>200,'body'=>'<meta property="og:image" content="https://promostars.bg/u/'.$slug.'.png">'];}
- return ['code'=>200,'body'=>base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')];}
+function wp_safe_remote_get($u,$a=[]){$GLOBALS['FETCH'][]=$u;$mode=$GLOBALS['MODE']??'ok';
+ $png=base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+ if(strpos($u,'/wp-json/')!==false){return $mode==='api'?['code'=>200,'body'=>json_encode([['images'=>[['src'=>'https://promostars.bg/wp-content/uploads/api.png']]]])]:['code'=>404,'body'=>''];}
+ if(strpos($u,'/product/')!==false){if($mode==='blocked'||$mode==='api')return ['code'=>403,'body'=>'x'];$slug=basename(rtrim(parse_url($u,PHP_URL_PATH),'/'));return ['code'=>200,'body'=>'<meta content="https://promostars.bg/u/'.$slug.'.png" property="og:image">'];}
+ return ['code'=>200,'body'=>$png];}
 function wp_remote_retrieve_response_code($r){return $r['code'];} function wp_remote_retrieve_body($r){return $r['body'];}
 function wp_parse_url($u,$c=-1){return parse_url($u,$c);}
 $PT='Поръчка #65379 бе извършена на ноември 26, 2026 Продукт Общо Classic - 26 Black × 5 ONE България 8.80 € Детски тениски Промостарс модел Standard Kid 150 - 32 Royal Blue × 2 144 България 4.74 € Тениски Промостарс модел Heavy 170 - 26 Black × 2 M България 6.60 € Тениски Промостарс модел Heavy 170 - 26 Black × 2 L България 6.60 € Тениски Промостарс модел Heavy 170 - 26 Black × 2 6.60 € Междинна сума : 33.34 € ДДС 20%: 6.67 € Общо : 40.01 € Размер : Склад : Продукт Общо XL България Междинна сума : 33.34 € ДДС 20%: 6.67 € Общо : 40.01 €';
@@ -161,6 +164,29 @@ $en=array_values($wpdb->t['mf_entries']); $le=end($en); t('PS finance 40.01',cou
 set_transient('mm_imp_pstok2',['uid'=>1,'importer'=>'promostars','data'=>$pd]);
 $_POST=['token'=>'pstok2','ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,5,1)];call('mm_handle_import_apply');
 t('PS rerun: no duplicates',count($wpdb->t['movements'])===$mv0+5&&count($wpdb->t['materials'])===$m0+3&&count($wpdb->t['variants'])===$v0+5);
+
+// --- Promostars: снимки след неуспешно първо теглене
+$PT2=str_replace('65379','65380',$PT);$pd2=MM_Promostars::parse($PT2);
+$pd2['rows']=MM_Promostars::attach_urls($pd2['rows'],['https://promostars.bg/product/classic-b/?attribute_pa_color=26-black','https://promostars.bg/product/detski-kid-b/?attribute_pa_color=32-royal-blue','https://promostars.bg/product/heavy-b/?attribute_pa_color=26-black']);
+foreach($pd2['rows'] as &$rw){$rw['code']='B-'.$rw['code'];}unset($rw);
+$GLOBALS['MODE']='blocked';$GLOBALS['FETCH']=[];set_transient('mm_imp_ps3',['uid'=>1,'importer'=>'promostars','data'=>$pd2]);
+$att1=$ATT;$_POST=['token'=>'ps3','date'=>'2026-11-26','ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,5,1),'name'=>[0=>'А',1=>'Б',2=>'В'],'cat'=>[0=>1,1=>1,2=>1],'catalog'=>'1'];
+call('mm_handle_import_apply');
+$res=get_transient('mm_imp_res_1'); t('blocked: import ok, no photos, reason shown',$res&&$res['stat']['photos']===0&&$ATT===$att1&&count($res['stat']['errors'])===0&&strpos(implode(' ',$res['stat']['notes']),'HTTP 403')!==false);
+ob_start();$_GET=['mm_res'=>'1'];mm_screen_import();$h=ob_get_clean(); t('reason visible on screen',strpos($h,'Снимки:')!==false&&strpos($h,'HTTP 403')!==false);
+$nov=0;foreach($wpdb->t['variants'] as $x)if(strpos($x->supplier_code,'B-')===0&&$x->photo_id>0)$nov++; t('blocked: variants without photo',$nov===0);
+// същата поръчка пак, сега през Store API: снимките се доставят на съществуващите варианти
+$GLOBALS['MODE']='api';$GLOBALS['FETCH']=[];$pd4=$pd2;foreach($pd4['rows'] as &$rw4){$rw4['product']=str_replace('-b/','-c/',$rw4['product']);}unset($rw4); /* в една заявка отрицателният резултат се помни; тук симулираме нова заявка с нов адрес */
+set_transient('mm_imp_ps4',['uid'=>1,'importer'=>'promostars','data'=>$pd4]);
+ob_start();$_GET=['mm_tok'=>'ps4'];mm_screen_import();$h=ob_get_clean(); t('rerun preview offers retry for photoless',substr_count($h,'без снимка: ще се опита пак')===5&&substr_count($h,' checked')>=5);
+$mv1=count($wpdb->t['movements']);$_POST=['token'=>'ps4','ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,5,1),'catalog'=>'1'];call('mm_handle_import_apply');
+$nov=0;foreach($wpdb->t['variants'] as $x)if(strpos($x->supplier_code,'B-')===0&&$x->photo_id>0)$nov++;
+t('retry via API: 5 variants got photos, no double stock',$nov===5&&count($wpdb->t['movements'])===$mv1);
+t('retry: page tried, then API',count(array_filter($GLOBALS['FETCH'],function($u){return strpos($u,'/wp-json/')!==false;}))===3);
+$GLOBALS['MODE']='ok';
+// og:image с обратен ред на атрибутите
+$c=MM_Promostars::image_candidates('<meta content="https://promostars.bg/u/a.jpg" property="og:image" />','');t('og:image reversed attr order',$c===['https://promostars.bg/u/a.jpg']);
+t('api candidates',MM_Promostars::api_candidates('[{"images":[{"src":"https://promostars.bg/x.jpg"},{"src":"http://bad/x.jpg"}]}]')===['https://promostars.bg/x.jpg']&&MM_Promostars::api_candidates('nonsense')===[]);
 // формата показва подсказка и за двамата доставчици
 ob_start();$_GET=[];mm_import_upload_form();$h=ob_get_clean(); t('upload form lists both',strpos($h,'value="promostars"')!==false&&strpos($h,'Promostars:')!==false&&strpos($h,'Макс Пен:')!==false);
 echo "ok=$ok bad=$bad\n";
