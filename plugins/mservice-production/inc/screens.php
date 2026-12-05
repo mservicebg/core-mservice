@@ -45,7 +45,17 @@ function pr_sku_datalist() {
 		return '';
 	}
 	$h = '<datalist id="pr-skus">';
+	// Услуги, които вече са част от персонализация, се скриват от подсказката: избира се персонализацията,
+	// иначе печатът се брои два пъти. Съществуващи редове с такъв SKU продължават да работят.
+	global $wpdb;
+	$in_pers = array();
+	foreach ( (array) $wpdb->get_col( 'SELECT DISTINCT variant_id FROM ' . pr_table( 'pers_lines' ) ) as $vid ) {
+		$in_pers[ (int) $vid ] = true;
+	}
 	foreach ( mm_get_variant_rows( array(), 3000 ) as $v ) {
+		if ( 'service' === $v->kind && isset( $in_pers[ (int) $v->id ] ) ) {
+			continue;
+		}
 		$h .= '<option value="' . esc_attr( $v->sku ) . '">' . esc_html( $v->mname . ( '' !== (string) $v->label ? ' · ' . $v->label : '' ) . ( 'service' === $v->kind ? ' (услуга)' : '' ) ) . '</option>';
 	}
 	return $h . '</datalist>';

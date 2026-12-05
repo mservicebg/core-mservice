@@ -37,6 +37,7 @@ class MemDB{public $prefix='wp_';public $insert_id=0;public $t=['pers'=>[],'pers
   if(preg_match('/FROM wp_pr_(products|pers) ORDER BY name/',$q,$m)){$r=array_values($this->t[$m[1]]);usort($r,function($a,$b){return strcmp($a->name,$b->name);});return $r;}
   return [];}
  function get_row($q){if(preg_match('/FROM wp_pr_(products|pers) WHERE id=(\d+)/',$q,$m))return $this->t[$m[1]][$m[2]]??null;return null;}
+ function get_col($q){if(preg_match('/SELECT DISTINCT variant_id FROM wp_pr_pers_lines/',$q))return array_values(array_unique(array_map(function($r){return $r->variant_id;},$this->t['pers_lines'])));return [];}
  function get_var($q){
   if(preg_match("/FROM wp_mm_variants WHERE sku='(.*?)'/u",$q,$m)){global $VROWS;foreach($VROWS as $r)if($r->sku===stripslashes($m[1]))return $r->id;return null;}
   if(preg_match('/SELECT id FROM wp_pr_pers WHERE id=(\d+)/',$q,$m))return isset($this->t['pers'][$m[1]])?$m[1]:null;
@@ -157,4 +158,11 @@ $dl=pr_ref_datalist(0);t('datalist: product option carries brand',strpos($dl,'г
 // изтриване на ред труд
 $_POST=['id'=>(string)$LP,'name'=>'Тениска Brandero','brand'=>'Brandero','markup'=>'0','final'=>'','qty'=>[$lab[0]->id=>'30'],'del'=>[$lab[0]->id=>'1']];foreach($wpdb->t['product_lines'] as $l)if($l->product_id==$LP&&$l->kind!=='labor')$_POST['qty'][$l->id]=$l->qty;
 call('pr_handle_save_product');t('labour line deletable',!isset($wpdb->t['product_lines'][$lab[0]->id]));
+
+// --- услуга в персонализация се скрива от подсказката; суровият материал остава
+$pl=$wpdb->t['pers_lines'];$wpdb->t['pers_lines']=[99=>(object)['id'=>99,'pers_id'=>1,'variant_id'=>2,'qty'=>1]];
+$dl=pr_sku_datalist();t('datalist hides service used in a personalization',strpos($dl,'УСЛ-ЛАЗЕР')===false&&strpos($dl,'MP-BLOP-013-БЯЛ')!==false);
+$wpdb->t['pers_lines']=[99=>(object)['id'=>99,'pers_id'=>1,'variant_id'=>1,'qty'=>1]];
+$dl=pr_sku_datalist();t('datalist keeps service and stock material not covered by the rule',strpos($dl,'УСЛ-ЛАЗЕР')!==false&&strpos($dl,'MP-BLOP-013-БЯЛ')!==false);
+$wpdb->t['pers_lines']=$pl;
 echo "ok=$ok bad=$bad\n";
