@@ -36,6 +36,14 @@ function mm_importers() {
 				'catalog_only' => true,
 				'hint'         => 'Hans: hansbg.com → Количка (cart.html) → Печат → „Запази като PDF“ (всички страници). Създава артикулите със снимките от количката; по желание можете да заприходите бройките. Цените са без ДДС и се превръщат в цена с ДДС.',
 			),
+			'kashon' => array(
+				'detect'   => 'mm_kashon_detect',
+				'title'    => 'КашонБГ',
+				'supplier' => 'КашонБГ',
+				'code'     => 'KB',
+				'parse'    => 'mm_kashon_read',
+				'hint'     => 'КашонБГ: kashon.bg → Моят акаунт → Поръчки → страницата на поръчката → Печат → „Запази като PDF“ (ВСИЧКИ страници). Цените им са с ДДС; стоката е на стекове и се записва на БРОЙКИ. Адресът и фактурата от страницата не се четат и не се пазят.',
+			),
 			'promostars_cart' => array(
 				'detect'       => 'mm_promostars_detect_cart',
 				'title'        => 'Promostars - количка',
@@ -706,7 +714,7 @@ function mm_import_preview( $token, array $st ) {
 	$cat_only = ! empty( $imp['catalog_only'] );
 	$ref  = $imp['title'] . ' #' . $data['order'];
 	$sup  = mm_import_find_supplier( $imp['supplier'] );
-	$ship = mm_parse_decimal( mm_get( 'ship', '0' ) );
+	$ship = mm_parse_decimal( mm_get( 'ship', isset( $data['ship'] ) ? (string) $data['ship'] : '0' ) );
 	$ship = ( null === $ship || $ship < 0 ) ? 0.0 : $ship;
 	$plan = mm_import_plan( $data, $sup, $ref, $ship, true );
 	$cats = array();
@@ -770,13 +778,13 @@ function mm_import_preview( $token, array $st ) {
 		echo '<button class="mfd-btn" type="submit">Продължи</button><p class="mm-hint">Без отметка: само артикули и снимки (без наличност и разход). С отметка: бройките влизат в склада и се записва разход по цена с ДДС. Не качвай после и PDF-а на самата поръчка за същата стока: бройките ще се удвоят (при поръчката редовете, заприходени от количка, се предупреждават и са неотметнати).</p></form>';
 		return;
 	}
-	echo '<div class="mm-grid"><label>Дата на поръчката' . ( empty( $data['date'] ) ? ' (не е прочетена от PDF, проверете)' : '' ) . '<input class="mfd-field" type="date" name="date" value="' . esc_attr( ! empty( $data['date'] ) ? $data['date'] : wp_date( 'Y-m-d' ) ) . '" required></label><label>Транспорт (€ с ДДС, ако го плащате отделно)<input class="mfd-field" name="ship" inputmode="decimal" value="0"></label>';
+	echo '<div class="mm-grid"><label>Дата на поръчката' . ( empty( $data['date'] ) ? ' (не е прочетена от PDF, проверете)' : '' ) . '<input class="mfd-field" type="date" name="date" value="' . esc_attr( ! empty( $data['date'] ) ? $data['date'] : wp_date( 'Y-m-d' ) ) . '" required></label><label>Транспорт (€ с ДДС, ако го плащате отделно)<input class="mfd-field" name="ship" inputmode="decimal" value="' . esc_attr( number_format( $ship, 2, '.', '' ) ) . '"></label>';
 	echo '<label>Транспорт<select class="mfd-field" name="ship_alloc"><option value="1">Добави към себестойността (по стойност)</option><option value="0">Само като отделен разход</option></select></label>';
 	if ( ! empty( $imp['catalog'] ) && ! empty( $imp['no_embedded'] ) ) {
 		echo '<input type="hidden" name="catalog" value="1"><p class="mm-hint">Снимките се теглят от сайта на доставчика (до 8 различни цвята наведнъж; останалите без снимка).</p>';
 	} elseif ( ! empty( $imp['catalog'] ) ) {
 		echo '<label>Снимки<select class="mfd-field" name="catalog"><option value="0">От PDF (бързо, 120 px)</option><option value="1">От каталога, при липса от PDF (по-бавно)</option></select></label>';
 	}
-	echo '</div><p class="mm-hint">Ако транспортът е различен от 0, цените по-горе ще се променят при записа (разпределят се по стойност, до цент). В тази поръчка доставката е „плащане на куриер“ и не е в PDF.</p>';
+	echo '</div><p class="mm-hint">Ако транспортът е различен от 0, цените по-горе ще се променят при записа (разпределят се по стойност, до цент). ' . ( isset( $data['ship'] ) ? 'Доставката е прочетена от поръчката; променете я, ако е друга.' : 'В тази поръчка доставката е „плащане на куриер“ и не е в PDF.' ) . '</p>';
 	echo '<button class="mfd-btn" type="submit">Заприходи и запиши разхода</button></form>';
 }

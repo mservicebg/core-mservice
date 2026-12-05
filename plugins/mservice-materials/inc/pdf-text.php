@@ -177,7 +177,11 @@ final class MM_Pdf_Text {
 	 * JPEG снимки (DCTDecode, квадратни, най-малко 80 px) по реда на изрисуване, като base64. Лога и икони се пропускат.
 	 * Връща масив от страници; всяка е масив от base64 низове (една и съща снимка се повтаря, ако е изрисувана няколко пъти).
 	 */
-	public static function images( $file, $square_only = true ) {
+	/**
+	 * Снимки по реда на изрисуване. $opts: 'max_side' (най-голяма страна, за да отпаднат банери/колонтитули),
+	 * 'flate' (приема и Flate RGB снимки - превръщат се в PNG; сайтове като kashon.bg ги дават така).
+	 */
+	public static function images( $file, $square_only = true, array $opts = array() ) {
 		$pdf = (string) file_get_contents( $file, false, null, 0, 5242881 );
 		if ( '' === $pdf || strlen( $pdf ) > 5242880 || 0 !== strpos( $pdf, '%PDF-' ) ) {
 			throw new RuntimeException( 'Невалиден PDF.' );
@@ -207,7 +211,7 @@ final class MM_Pdf_Text {
 				}
 				$id = $names[ $nm ];
 				if ( ! array_key_exists( $id, $jpeg ) ) {
-					$jpeg[ $id ] = self::jpeg_of( isset( $objs[ $id ] ) ? $objs[ $id ] : '', $square_only );
+					$jpeg[ $id ] = self::jpeg_of( isset( $objs[ $id ] ) ? $objs[ $id ] : '', $square_only, $opts );
 				}
 				if ( null !== $jpeg[ $id ] ) {
 					$list[] = $jpeg[ $id ];
@@ -218,17 +222,56 @@ final class MM_Pdf_Text {
 		return $out;
 	}
 
-	private static function jpeg_of( $obj, $square_only = true ) {
+	private static function png_chunk( $type, $data ) {
+		return pack( 'N', strlen( $data ) ) . $type . $data . pack( 'N', crc32( $type . $data ) );
+	}
+
+	/** Flate RGB (8 бита) -> PNG; null, ако не е такава снимка. */
+	private static function flate_png( $obj, $h, $w, $ht ) {
+		if ( ! preg_match( '/\/Filter\s*\/FlateDecode\b/', $h ) || ! preg_match( '/\/BitsPerComponent\s+8\b/', $h ) || ! preg_match( '/\/ColorSpace\s*(?:\/DeviceRGB\b|\[\s*\/ICCBased\b)/', $h ) || preg_match( '/\/SMask\b/', $h ) ) {
+			return null;
+		}
+		try {
+			$raw = MM_Maxpen_Native::stream( $obj );
+		} catch ( Throwable $e ) {
+			return null;
+		}
+		$w   = (int) $w;
+		$ht  = (int) $ht;
+		$len = strlen( $raw );
+		if ( $len === $w * $ht * 3 ) { // чисти пиксели: добавя се байт за филтър 0 пред всеки ред
+			$rows = '';
+			for ( $y = 0; $y < $ht; $y++ ) {
+				$rows .= "\0" . substr( $raw, $y * $w * 3, $w * 3 );
+			}
+			$raw = $rows;
+		} elseif ( $len !== $ht * ( $w * 3 + 1 ) ) { // PNG-предиктор: редовете вече имат филтър; друго не поддържаме
+			return null;
+		}
+		$png = "\x89PNG\r\n\x1a\n" . self::png_chunk( 'IHDR', pack( 'NNCCCCC', $w, $ht, 8, 2, 0, 0, 0 ) ) . self::png_chunk( 'IDAT', gzcompress( $raw, 6 ) ) . self::png_chunk( 'IEND', '' );
+		return strlen( $png ) > 2 * MB_IN_BYTES ? null : base64_encode( $png );
+	}
+
+	private static function jpeg_of( $obj, $square_only = true, array $opts = array() ) {
 		if ( ! preg_match( '/\A(.*?)\bstream\r?\n/s', $obj, $m ) ) {
 			return null;
 		}
 		$h = $m[1];
+		if ( ! empty( $opts['flate'] ) && preg_match( '/\/Subtype\s*\/Image\b/', $h ) && preg_match( '/\/Width\s+(\d+)/', $h, $fw ) && preg_match( '/\/Height\s+(\d+)/', $h, $fh ) ) {
+			$mx = isset( $opts['max_side'] ) ? (int) $opts['max_side'] : 0;
+			if ( min( (int) $fw[1], (int) $fh[1] ) >= 80 && ( ! $mx || max( (int) $fw[1], (int) $fh[1] ) <= $mx ) ) {
+				$png = self::flate_png( $obj, $h, $fw[1], $fh[1] );
+				if ( null !== $png ) {
+					return $png;
+				}
+			}
+		}
 		if ( ! preg_match( '/\/Subtype\s*\/Image\b/', $h ) || ! preg_match( '/\/Filter\s*(?:\[\s*)?\/DCTDecode\b/', $h ) || ! preg_match( '/\/Width\s+(\d+)/', $h, $w ) || ! preg_match( '/\/Height\s+(\d+)/', $h, $ht ) || ! preg_match( '/\/Length\s+(\d+)\b(?!\s+\d+\s+R)/', $h, $n ) ) {
 			return null;
 		}
 		$square = (int) $w[1] === (int) $ht[1];
 		// Не-квадратни снимки (продуктови) само по желание и само цветни: сивите са маски на прозрачност.
-		if ( ( ! $square && ( $square_only || preg_match( '/\/ColorSpace\s*\/DeviceGray\b/', $h ) ) ) || min( (int) $w[1], (int) $ht[1] ) < 80 || (int) $n[1] > 2 * MB_IN_BYTES ) {
+		if ( ( ! $square && ( $square_only || preg_match( '/\/ColorSpace\s*\/DeviceGray\b/', $h ) ) ) || min( (int) $w[1], (int) $ht[1] ) < 80 || ( ! empty( $opts['max_side'] ) && max( (int) $w[1], (int) $ht[1] ) > (int) $opts['max_side'] ) || (int) $n[1] > 2 * MB_IN_BYTES ) {
 			return null;
 		}
 		$bytes = substr( $obj, strlen( $m[0] ), (int) $n[1] );
