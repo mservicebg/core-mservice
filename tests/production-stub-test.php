@@ -39,6 +39,7 @@ class MemDB{public $prefix='wp_';public $insert_id=0;public $t=['pers'=>[],'pers
  function get_results($q){
   if(preg_match('/FROM wp_pr_(\w+) WHERE (pers_id|product_id)=(\d+)/',$q,$m))return $this->f($m[1],function($r)use($m){return $r->{$m[2]}==$m[3];});
   if(preg_match('/SELECT id FROM wp_pr_(products|pers)$/',trim($q),$m))return array_values($this->t[$m[1]]);
+  if(strpos($q,'FROM wp_pr_product_images ORDER BY is_main ASC')!==false){$r=array_values($this->t['product_images']);usort($r,function($a,$b){return [$a->is_main,$a->id]<=>[$b->is_main,$b->id];});return $r;}
   if(preg_match('/FROM wp_pr_(products|pers) ORDER BY name/',$q,$m)){$r=array_values($this->t[$m[1]]);usort($r,function($a,$b){return strcmp($a->name,$b->name);});return $r;}
   return [];}
  function get_row($q){if(preg_match('/FROM wp_pr_product_images WHERE id=(\d+) AND product_id=(\d+)/',$q,$m)){$r=$this->t['product_images'][$m[1]]??null;return $r&&$r->product_id==$m[2]?$r:null;}if(preg_match('/FROM wp_pr_(products|pers) WHERE id=(\d+)/',$q,$m))return $this->t[$m[1]][$m[2]]??null;return null;}
@@ -268,4 +269,14 @@ $_POST=['ai_key'=>'sk-new-9999','ai_model'=>'','ai_quality'=>'zzz','ai_size'=>'9
 $_POST=['ai_key'=>'','clear_key'=>'1'];call('pr_handle_save_ai');t('ai settings: key can be cleared',!isset($OPT['pr_ai_key']));
 // изтриване на продукт чисти снимките
 $DELATT=[];$free=7;$wpdb->insert('wp_pr_product_images',['product_id'=>$free,'attachment_id'=>555,'is_main'=>1,'prompt'=>'','created_at'=>'x']);$_POST=['id'=>(string)$free,'confirm'=>'1'];call('pr_handle_delete_product');t('delete product removes its images and media',!isset($wpdb->t['products'][$free])&&!array_filter($wpdb->t['product_images'],function($r)use($free){return $r->product_id==$free;})&&$DELATT===[555]);
+
+// миниатюри в списъка
+$pid=(int)reset($wpdb->t['products'])->id;$wpdb->t['product_images']=[41=>(object)['id'=>41,'product_id'=>$pid,'attachment_id'=>901,'is_main'=>0,'prompt'=>'','created_at'=>'2026-12-01 10:00:00'],42=>(object)['id'=>42,'product_id'=>$pid,'attachment_id'=>902,'is_main'=>1,'prompt'=>'','created_at'=>'2026-12-01 09:00:00'],43=>(object)['id'=>43,'product_id'=>$pid,'attachment_id'=>903,'is_main'=>0,'prompt'=>'','created_at'=>'2026-12-02 09:00:00']];
+ob_start();$_GET=[];pr_screen_products();$h=ob_get_clean();
+t('list: thumbnail of MAIN image with zoom class',strpos($h,'class="mm-zoom"')!==false&&strpos($h,'902-m.png')!==false&&strpos($h,'901-m.png')===false&&strpos($h,'903-m.png')===false);
+$wpdb->t['product_images']=[43=>(object)['id'=>43,'product_id'=>$pid,'attachment_id'=>903,'is_main'=>0,'prompt'=>'','created_at'=>'x'],41=>(object)['id'=>41,'product_id'=>$pid,'attachment_id'=>901,'is_main'=>0,'prompt'=>'','created_at'=>'x']];
+ob_start();$_GET=[];pr_screen_products();$h=ob_get_clean();
+t('list: no main -> newest image',strpos($h,'903-m.png')!==false&&strpos($h,'901-m.png')===false);
+$wpdb->t['product_images']=[];ob_start();$_GET=[];pr_screen_products();$h=ob_get_clean();
+t('list: no images -> placeholder, no crash',strpos($h,'mm-nophoto')!==false&&strpos($h,'class="mm-zoom"')===false);
 echo "ok=$ok bad=$bad\n";

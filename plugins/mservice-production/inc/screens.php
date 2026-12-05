@@ -131,7 +131,8 @@ function pr_screen_products() {
 		echo '<div class="mfd-empty"><p>Още няма продукти. Първо направете персонализация (напр. „Лазерно гравиране“), после продукт.</p></div>';
 		return;
 	}
-	echo '<table class="mfd-table mm-table"><thead><tr><th>Продукт</th><th>Бранд</th><th class="num">Себестойност</th><th class="num">Надценка</th><th class="num">Препоръчана</th><th class="num">Крайна цена</th><th class="num">Печалба</th><th></th></tr></thead><tbody>';
+	echo '<table class="mfd-table mm-table"><thead><tr><th></th><th>Продукт</th><th>Бранд</th><th class="num">Себестойност</th><th class="num">Надценка</th><th class="num">Препоръчана</th><th class="num">Крайна цена</th><th class="num">Печалба</th><th></th></tr></thead><tbody>';
+	$imgs = function_exists( 'pr_main_image_ids' ) ? pr_main_image_ids() : array();
 	foreach ( $rows as $p ) {
 		$bd   = pr_product_breakdown( $p->id );
 		$cost = pr_ceil( $bd[1] );
@@ -143,7 +144,7 @@ function pr_screen_products() {
 				$kit = true;
 			}
 		}
-		echo '<tr><td><a href="' . esc_url( pr_url( 'product', array( 'pr' => (int) $p->id ) ) ) . '">' . esc_html( $p->name ) . '</a>' . ( $kit ? ' <span class="mfd-badge">комплект</span>' : '' ) . ( $bd[2] ? ' <span class="mfd-badge">непълна цена</span>' : '' ) . '</td><td>' . ( '' !== (string) $p->brand ? '<span class="mfd-badge">' . esc_html( $p->brand ) . '</span>' : '–' ) . '</td>';
+		echo '<tr><td>' . pr_thumb_html( isset( $imgs[ (int) $p->id ] ) ? $imgs[ (int) $p->id ] : 0, $p->name ) . '</td><td><a href="' . esc_url( pr_url( 'product', array( 'pr' => (int) $p->id ) ) ) . '">' . esc_html( $p->name ) . '</a>' . ( $kit ? ' <span class="mfd-badge">комплект</span>' : '' ) . ( $bd[2] ? ' <span class="mfd-badge">непълна цена</span>' : '' ) . '</td><td>' . ( '' !== (string) $p->brand ? '<span class="mfd-badge">' . esc_html( $p->brand ) . '</span>' : '–' ) . '</td>';
 		echo '<td class="num">' . esc_html( pr_money( $cost ) ) . '</td><td class="num">' . esc_html( pr_qty_fmt( $p->markup_pct ) ) . ' %</td>';
 		echo '<td class="num">' . esc_html( pr_money( pr_suggest( $cost, $p->markup_pct ) ) ) . '</td>';
 		echo '<td class="num">' . ( null !== $fin ? esc_html( pr_money( $fin ) ) : '–' ) . '</td>';

@@ -261,6 +261,29 @@ function pr_product_images( $product_id ) {
 	return (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . pr_table( 'product_images' ) . ' WHERE product_id=%d ORDER BY is_main DESC, id DESC', (int) $product_id ) );
 }
 
+/** Основни снимки за списък: product_id => attachment_id (основната, иначе най-новата). Една заявка за всички. */
+function pr_main_image_ids() {
+	global $wpdb;
+	$out = array();
+	foreach ( (array) $wpdb->get_results( 'SELECT product_id, attachment_id FROM ' . pr_table( 'product_images' ) . ' ORDER BY is_main ASC, id ASC' ) as $r ) {
+		$out[ (int) $r->product_id ] = (int) $r->attachment_id; // по-късните редове (основна/най-нова) презаписват
+	}
+	return $out;
+}
+
+/** Миниатюра 48x48, която се увеличава при посочване (мишка) и при щракване (цял екран). */
+function pr_thumb_html( $attachment_id, $alt = '' ) {
+	if ( ! $attachment_id || ! function_exists( 'wp_get_attachment_image_url' ) ) {
+		return '<span class="mm-nophoto" title="Няма снимка">–</span>';
+	}
+	$thumb = wp_get_attachment_image_url( (int) $attachment_id, 'thumbnail' );
+	$full  = wp_get_attachment_url( (int) $attachment_id );
+	if ( ! $thumb || ! $full ) {
+		return '<span class="mm-nophoto" title="Файлът липсва">–</span>';
+	}
+	return '<a href="' . esc_url( $full ) . '" class="mm-zoom" aria-label="Увеличи снимката"><img src="' . esc_url( $thumb ) . '" alt="' . esc_attr( $alt ) . '" loading="lazy" width="48" height="48"></a>';
+}
+
 /** Изтрива снимките на продукта (редове + файловете в Медия, които сме генерирали ние). */
 function pr_delete_product_images( $product_id ) {
 	global $wpdb;
@@ -437,7 +460,7 @@ function pr_screen_images() {
 		echo '<div class="pr-gallery">';
 		foreach ( $imgs as $im ) {
 			$url = function_exists( 'wp_get_attachment_image_url' ) ? wp_get_attachment_image_url( (int) $im->attachment_id, 'medium' ) : '';
-			echo '<figure class="pr-shot">' . ( $url ? '<a href="' . esc_url( (string) wp_get_attachment_url( (int) $im->attachment_id ) ) . '" target="_blank" rel="noopener"><img src="' . esc_url( $url ) . '" alt="" loading="lazy"></a>' : '<div class="pr-noimg">файлът липсва</div>' );
+			echo '<figure class="pr-shot">' . ( $url ? '<a class="mm-zoom" href="' . esc_url( (string) wp_get_attachment_url( (int) $im->attachment_id ) ) . '"><img src="' . esc_url( $url ) . '" alt="" loading="lazy"></a>' : '<div class="pr-noimg">файлът липсва</div>' );
 			echo '<figcaption>' . ( (int) $im->is_main ? '<span class="mfd-badge">основна</span> ' : '' ) . esc_html( mysql2date( 'd.m.Y H:i', $im->created_at ) ) . '</figcaption><div class="pr-shot-act">';
 			if ( ! (int) $im->is_main ) {
 				pr_form_open( 'pr_main_image' );
