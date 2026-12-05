@@ -139,6 +139,12 @@ function mm_import_category( $name ) {
 	return false === $ok ? 0 : (int) $wpdb->insert_id;
 }
 
+/** Има ли вариантът вход от импорт на количка (за предупреждение срещу двойно заприходяване при поръчката). */
+function mm_import_cart_done( $variant_id ) {
+	global $wpdb;
+	return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . mm_table( 'movements' ) . " WHERE variant_id=%d AND source='import' AND doc_ref LIKE %s LIMIT 1", (int) $variant_id, '%количка #%' ) );
+}
+
 function mm_import_done( $variant_id, $doc_ref ) {
 	global $wpdb;
 	return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . mm_table( 'movements' ) . " WHERE variant_id=%d AND source='import' AND doc_ref=%s LIMIT 1", (int) $variant_id, $doc_ref ) );
@@ -291,7 +297,9 @@ function mm_handle_import_apply() {
 	if ( ! $st || ! isset( $reg[ $st['importer'] ] ) ) {
 		mm_back( 'import', 'e_imp_gone' );
 	}
-	$cat_only = ! empty( $reg[ $st['importer'] ]['catalog_only'] );
+	$cat_only   = ! empty( $reg[ $st['importer'] ]['catalog_only'] );
+	$cart_stock = $cat_only && '1' === (string) mm_post( 'stock', '0' ); // количка + „заприходи и бройките“
+	$cat_only   = $cat_only && ! $cart_stock; // оттук: true = само артикули и снимки
 	if ( ! $cat_only && ! function_exists( 'mf_record_entry' ) ) {
 		mm_back( 'import', 'e_imp_fin', array( 'mm_tok' => $token ) );
 	}
@@ -702,16 +710,30 @@ function mm_import_preview( $token, array $st ) {
 			} else {
 				$status = 'нов вариант';
 			}
+			$cartdone = ( ! $cat_only && $r['hit'] ) ? mm_import_cart_done( $r['hit']->id ) : 0;
+			if ( $cartdone ) {
+				$status .= ' · ВЕЧЕ заприходено от количка (не отмятай, ако е същата стока)';
+			}
 			if ( $cat_only ) {
 				$status = $r['hit'] ? 'съществува (' . $r['hit']->sku . ')' . ( (int) $r['hit']->photo_id ? '' : ' · ще получи снимка' ) : 'нов вариант';
 			}
-			echo '<tr><td><input type="checkbox" name="pick[' . (int) $ri . ']" value="1"' . ( $cat_only ? ( $r['hit'] && (int) $r['hit']->photo_id ? '' : ' checked' ) : ( $r['done'] && ! ( ! empty( $imp['catalog'] ) && $r['hit'] && ! (int) $r['hit']->photo_id ) ? '' : ' checked' ) ) . ' aria-label="Внеси"></td><td>' . $img . '</td><td>' . esc_html( $r['code'] ) . '</td><td>' . esc_html( $r['color'] ) . '</td><td class="num">' . (int) $r['qty'] . '</td><td class="num">' . esc_html( mm_money( $r['total'] ) ) . '</td><td class="num">' . esc_html( mm_cost_fmt( $r['cost'] ) ) . '</td><td>' . esc_html( $status ) . '</td></tr>';
+			if ( $cat_only ) {
+				$chk = ( $r['hit'] && (int) $r['hit']->photo_id ) ? '' : ' checked';
+			} elseif ( $cartdone ) {
+				$chk = '';
+			} else {
+				$chk = ( $r['done'] && ! ( ! empty( $imp['catalog'] ) && $r['hit'] && ! (int) $r['hit']->photo_id ) ) ? '' : ' checked';
+			}
+			echo '<tr><td><input type="checkbox" name="pick[' . (int) $ri . ']" value="1"' . $chk . ' aria-label="Внеси"></td><td>' . $img . '</td><td>' . esc_html( $r['code'] ) . '</td><td>' . esc_html( $r['color'] ) . '</td><td class="num">' . (int) $r['qty'] . '</td><td class="num">' . esc_html( mm_money( $r['total'] ) ) . '</td><td class="num">' . esc_html( mm_cost_fmt( $r['cost'] ) ) . '</td><td>' . esc_html( $status ) . '</td></tr>';
 		}
 		echo '</tbody></table></div>';
 		$mi++;
 	}
 	if ( $cat_only ) {
-		echo '<input type="hidden" name="ship" value="0"><input type="hidden" name="ship_alloc" value="1"><button class="mfd-btn" type="submit">Създай артикулите със снимките</button><p class="mm-hint">Без наличност и без разход: нищо не се заприходява, докато не качиш самата поръчка.</p></form>';
+		echo '<input type="hidden" name="ship" value="0"><input type="hidden" name="ship_alloc" value="1">';
+		echo '<div class="mm-grid"><label class="mm-check"><input type="checkbox" name="stock" value="1"> Заприходи и бройките (стоката е получена или ще бъде взета) и запиши разхода</label>';
+		echo '<label>Дата<input class="mfd-field" type="date" name="date" value="' . esc_attr( ! empty( $data['date'] ) ? $data['date'] : wp_date( 'Y-m-d' ) ) . '"></label></div>';
+		echo '<button class="mfd-btn" type="submit">Продължи</button><p class="mm-hint">Без отметка: само артикули и снимки (без наличност и разход). С отметка: бройките влизат в склада и се записва разход по цена с ДДС. Не качвай после и PDF-а на самата поръчка за същата стока: бройките ще се удвоят (при поръчката редовете, заприходени от количка, се предупреждават и са неотметнати).</p></form>';
 		return;
 	}
 	echo '<div class="mm-grid"><label>Дата на поръчката' . ( empty( $data['date'] ) ? ' (не е прочетена от PDF, проверете)' : '' ) . '<input class="mfd-field" type="date" name="date" value="' . esc_attr( ! empty( $data['date'] ) ? $data['date'] : wp_date( 'Y-m-d' ) ) . '" required></label><label>Транспорт (€ с ДДС, ако го плащате отделно)<input class="mfd-field" name="ship" inputmode="decimal" value="0"></label>';

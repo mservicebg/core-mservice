@@ -32,6 +32,7 @@ class MemDB{public $prefix='wp_';public $insert_id=0;public $t=[];public $q=[];
   if(strpos($q,'information_schema')!==false)return 'InnoDB';
   if(preg_match("/FROM wp_mm_suppliers WHERE name='(.*?)'/",$q,$m)){foreach($this->t['suppliers'] as $r)if($r->name===stripslashes($m[1]))return $r->id;return null;}
   if(preg_match("/FROM wp_mm_movements WHERE variant_id=(\d+) AND source='import' AND doc_ref='(.*?)'/",$q,$m)){foreach($this->t['movements'] as $r)if($r->variant_id==$m[1]&&$r->source=='import'&&$r->doc_ref===stripslashes($m[2]))return $r->id;return null;}
+  if(preg_match("/FROM wp_mm_movements WHERE variant_id=(\d+) AND source='import' AND doc_ref LIKE/",$q)){preg_match('/variant_id=(\d+)/',$q,$vm);foreach($this->t['movements'] as $r)if($r->variant_id==$vm[1]&&$r->source=='import'&&strpos($r->doc_ref,'количка #')!==false)return $r->id;return null;}
   if(preg_match("/FROM wp_mf_entries WHERE source='(.*?)' AND source_ref='(.*?)'/",$q,$m)){foreach($this->t['mf_entries'] as $r)if($r->source===$m[1]&&$r->source_ref===$m[2])return $r->id;return null;}
   if(preg_match("/FROM wp_mm_materials WHERE sku_base='(.*?)'/",$q,$m)){foreach($this->t['materials'] as $r)if(($r->sku_base??'')===$m[1])return $r->id;return null;}
   if(preg_match("/FROM wp_mm_categories WHERE LOWER\(name\)='(.*?)'/u",$q,$m)){foreach($this->t['categories'] as $r)if(mb_strtolower($r->name)===stripslashes($m[1]))return $r->id;return null;}
@@ -196,7 +197,7 @@ $cd=MM_Promostars::parse_cart($CT,[$jpg,$jpg2,$jpg2]);
 set_transient('mm_imp_cart1',['uid'=>1,'importer'=>'promostars_cart','data'=>$cd]);
 $m1=count($wpdb->t['materials']);$v1=count($wpdb->t['variants']);$mv1=count($wpdb->t['movements']);$en1=count($wpdb->t['mf_entries']);$a1=$ATT;
 ob_start();$_GET=['mm_tok'=>'cart1'];mm_screen_import();$h=ob_get_clean();
-t('cart preview: no money form, own button',strpos($h,'Създай артикулите със снимките')!==false&&strpos($h,'name="ship_alloc" value="1"')!==false&&strpos($h,'Заприходи и запиши')===false&&strpos($h,'name="date"')===false&&substr_count($h,'нов вариант')===3);
+t('cart preview: stock is opt-in, no ship/alloc selector',strpos($h,'name="stock" value="1"')!==false&&strpos($h,'name="stock" value="1" checked')===false&&strpos($h,'Заприходи и запиши')===false&&strpos($h,'<select class="mfd-field" name="ship_alloc"')===false&&substr_count($h,'нов вариант')===3);
 $_POST=['token'=>'cart1','ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,3,1),'name'=>[0=>'Шапка',1=>'Тениска карт'],'cat'=>[0=>1,1=>1]];
 call('mm_handle_import_apply');
 t('cart apply: materials+variants, NO stock, NO finance',count($wpdb->t['materials'])===$m1+2&&count($wpdb->t['variants'])===$v1+3&&count($wpdb->t['movements'])===$mv1&&count($wpdb->t['mf_entries'])===$en1);
@@ -216,6 +217,25 @@ $cl=null;foreach($wpdb->t['variants'] as $x)if($x->supplier_code==='CAP/26-BLACK
 t('order after cart: photo kept from cart',count($cl2)>=1&&$cl2[count($cl2)-1]->photo_id>0);
 // формата показва и количката
 ob_start();$_GET=[];mm_import_upload_form();$h=ob_get_clean(); t('upload form has cart option',strpos($h,'value="promostars_cart"')!==false&&strpos($h,'преди поръчката')!==false);
+
+// --- количка С бройки (стоката се взима лично, няма PDF на поръчка)
+$CT2='Количка 12/6/26, 9:10 AM × Mug - 26 Black 26 Black ONE България 2.0 0 € 10 20.00 € Съгласен съм Обща сума на количката Общо 20.00 € ДДС 20% ( изчислено за България ) 4.00 € Общо 24.00 €';
+$cd2=MM_Promostars::parse_cart($CT2,[$jpg]);set_transient('mm_imp_cart2',['uid'=>1,'importer'=>'promostars_cart','data'=>$cd2]);
+ob_start();$_GET=['mm_tok'=>'cart2'];mm_screen_import();$h=ob_get_clean(); t('cart preview offers stock checkbox + date',strpos($h,'name="stock"')!==false&&strpos($h,'name="date"')!==false&&strpos($h,'value="2026-12-06"')!==false);
+$mvc=count($wpdb->t['movements']);$enc=count($wpdb->t['mf_entries']);
+$_POST=['token'=>'cart2','date'=>'2026-12-06','ship'=>'0','ship_alloc'=>'1','pick'=>[0=>1],'name'=>[0=>'Чаша'],'cat'=>[0=>1],'stock'=>'1'];call('mm_handle_import_apply');
+$mug=null;foreach($wpdb->t['variants'] as $x)if($x->supplier_code==='MUG/26-BLACK/ONE')$mug=$x;
+t('cart+stock: stock in at gross cost',$mug&&near((float)$mug->stock_qty,10)&&near((float)$mug->avg_cost,2.4)&&count($wpdb->t['movements'])===$mvc+1&&$mug->photo_id>0);
+$en=array_values($wpdb->t['mf_entries']);$le=end($en);t('cart+stock: one expense 24.00',count($wpdb->t['mf_entries'])===$enc+1&&near((float)$le->amount,24.0,0.001)&&$le->entry_date==='2026-12-06');
+$rs=get_transient('mm_imp_res_1');t('cart+stock: normal result (not catonly)',empty($rs['catonly'])&&$rs['stat']['moved']===1);
+// същата количка пак: не удвоява
+set_transient('mm_imp_cart2b',['uid'=>1,'importer'=>'promostars_cart','data'=>$cd2]);
+$_POST=['token'=>'cart2b','date'=>'2026-12-06','ship'=>'0','ship_alloc'=>'1','pick'=>[0=>1],'stock'=>'1'];call('mm_handle_import_apply');
+t('cart+stock rerun: no double',near((float)$mug->stock_qty,10)&&count($wpdb->t['movements'])===$mvc+1&&count($wpdb->t['mf_entries'])===$enc+1);
+// после PDF на поръчка със същата стока: предупреждение и неотметнат ред
+$OT2='Поръчка #70002 бе извършена на декември 6, 2026 Продукт Общо Mug - 26 Black × 10 ONE България 20.00 € Междинна сума : 20.00 € ДДС 20%: 4.00 € Общо : 24.00 €';
+set_transient('mm_imp_ord2',['uid'=>1,'importer'=>'promostars','data'=>MM_Promostars::parse($OT2)]);
+ob_start();$_GET=['mm_tok'=>'ord2'];mm_screen_import();$h=ob_get_clean(); t('order after cart-stock: warned and unchecked',strpos($h,'ВЕЧЕ заприходено от количка')!==false&&!preg_match('/name="pick\[0\]" value="1" checked/',$h));
 // формата показва подсказка и за двамата доставчици
 ob_start();$_GET=[];mm_import_upload_form();$h=ob_get_clean(); t('upload form lists both',strpos($h,'value="promostars"')!==false&&strpos($h,'Promostars:')!==false&&strpos($h,'Макс Пен:')!==false);
 echo "ok=$ok bad=$bad\n";
