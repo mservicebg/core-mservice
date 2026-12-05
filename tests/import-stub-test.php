@@ -134,4 +134,33 @@ $tk=array_keys(array_filter(array_keys($GLOBALS['T']),function($k){return strpos
 $_POST=['token'=>$tokn,'qty'=>[1=>'0'],'cost'=>[1=>'1']]; $u=call('mm_handle_receive'); t('receive bad qty',strpos($u,'e_rcv_bad')!==false);
 // ръчен запис
 $_POST=['type'=>'income','amount'=>'10,50','date'=>'2026-12-01','category'=>'Тест']; call('mf_handle_add'); call(function(){$_POST['amount']='5';mf_handle_add();}); t('manual two',count($wpdb->t['mf_entries'])===7);
+
+// --- Promostars: цял поток (синтетични данни, снимките са подставени)
+$GLOBALS['FETCH']=[];
+function wp_safe_remote_get($u,$a=[]){$GLOBALS['FETCH'][]=$u;if(strpos($u,'/product/')!==false){$slug=basename(rtrim(parse_url($u,PHP_URL_PATH),'/'));return ['code'=>200,'body'=>'<meta property="og:image" content="https://promostars.bg/u/'.$slug.'.png">'];}
+ return ['code'=>200,'body'=>base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')];}
+function wp_remote_retrieve_response_code($r){return $r['code'];} function wp_remote_retrieve_body($r){return $r['body'];}
+function wp_parse_url($u,$c=-1){return parse_url($u,$c);}
+$PT='Поръчка #65379 бе извършена на ноември 26, 2026 Продукт Общо Classic - 26 Black × 5 ONE България 8.80 € Детски тениски Промостарс модел Standard Kid 150 - 32 Royal Blue × 2 144 България 4.74 € Тениски Промостарс модел Heavy 170 - 26 Black × 2 M България 6.60 € Тениски Промостарс модел Heavy 170 - 26 Black × 2 L България 6.60 € Тениски Промостарс модел Heavy 170 - 26 Black × 2 6.60 € Междинна сума : 33.34 € ДДС 20%: 6.67 € Общо : 40.01 € Размер : Склад : Продукт Общо XL България Междинна сума : 33.34 € ДДС 20%: 6.67 € Общо : 40.01 €';
+$pd=MM_Promostars::parse($PT);
+$pd['rows']=MM_Promostars::attach_urls($pd['rows'],['https://promostars.bg/product/classic/?attribute_pa_color=26-black','https://promostars.bg/product/detski-kid/?attribute_pa_color=32-royal-blue','https://promostars.bg/product/heavy/?attribute_pa_color=26-black']);
+set_transient('mm_imp_pstok',['uid'=>1,'importer'=>'promostars','data'=>$pd]);
+$m0=count($wpdb->t['materials']);$v0=count($wpdb->t['variants']);$mv0=count($wpdb->t['movements']);$att0=$ATT;$en0=count($wpdb->t['mf_entries']);
+ob_start();$_GET=['mm_tok'=>'pstok'];mm_screen_import();$h=ob_get_clean();
+t('PS preview 3 new materials',substr_count($h,'→ нов материал')===3&&strpos($h,'PS-HEAVY170')!==false&&strpos($h,'name="catalog" value="1"')!==false&&count($wpdb->t['materials'])===$m0);
+$_POST=['token'=>'pstok','date'=>'2026-11-26','ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,5,1),'name'=>[0=>'Тениска класик',1=>'Детска тениска',2=>'Тениска'],'cat'=>[0=>1,1=>1,2=>1],'catalog'=>'1'];
+call('mm_handle_import_apply');
+t('PS 3 materials, 5 variants, 5 movements',count($wpdb->t['materials'])===$m0+3&&count($wpdb->t['variants'])===$v0+5&&count($wpdb->t['movements'])===$mv0+5);
+$nm=array_map(function($m){return $m->name;},array_values($wpdb->t['materials'])); t('PS names',in_array('Тениска - Heavy 170',$nm,true)&&in_array('Детска тениска - Standard Kid 150',$nm,true));
+$xl=null;foreach($wpdb->t['variants'] as $x)if($x->supplier_code==='HEAVY-170/26-BLACK/XL')$xl=$x; t('PS XL variant + gross cost',$xl&&$xl->label==='26 Black / XL'&&near((float)$xl->stock_qty,2)&&near((float)$xl->avg_cost,3.96));
+$cl=null;foreach($wpdb->t['variants'] as $x)if($x->supplier_code==='CLASSIC/26-BLACK/ONE')$cl=$x; t('PS classic cost 2.112',$cl&&near((float)$cl->avg_cost,2.112,0.0001));
+t('PS photos: one per distinct URL (3), sizes share',$ATT===$att0+3&&count(array_filter($GLOBALS['FETCH'],function($u){return strpos($u,'/product/')!==false;}))===3);
+$hv=array_values(array_filter($wpdb->t['variants'],function($x){return strpos($x->supplier_code,'HEAVY-170/')===0;})); t('PS all 3 heavy sizes same photo',count($hv)===3&&$hv[0]->photo_id>0&&$hv[0]->photo_id===$hv[1]->photo_id&&$hv[1]->photo_id===$hv[2]->photo_id);
+$en=array_values($wpdb->t['mf_entries']); $le=end($en); t('PS finance 40.01',count($wpdb->t['mf_entries'])===$en0+1&&near((float)$le->amount,40.01,0.001));
+// повторно: нищо не се дублира
+set_transient('mm_imp_pstok2',['uid'=>1,'importer'=>'promostars','data'=>$pd]);
+$_POST=['token'=>'pstok2','ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,5,1)];call('mm_handle_import_apply');
+t('PS rerun: no duplicates',count($wpdb->t['movements'])===$mv0+5&&count($wpdb->t['materials'])===$m0+3&&count($wpdb->t['variants'])===$v0+5);
+// формата показва подсказка и за двамата доставчици
+ob_start();$_GET=[];mm_import_upload_form();$h=ob_get_clean(); t('upload form lists both',strpos($h,'value="promostars"')!==false&&strpos($h,'Promostars:')!==false&&strpos($h,'Макс Пен:')!==false);
 echo "ok=$ok bad=$bad\n";

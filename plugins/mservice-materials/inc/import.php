@@ -24,6 +24,17 @@ function mm_importers() {
 				'code'     => 'MP',
 				'parse'    => 'mm_maxpen_read',
 				'catalog'  => true,
+				'hint'     => 'Макс Пен: отворете поръчката в сайта им → Печат → „Запази като PDF“ (в евро, всички страници).',
+			),
+			'promostars' => array(
+				'title'       => 'Promostars',
+				'supplier'    => 'Promostars',
+				'code'        => 'PS',
+				'parse'       => 'mm_promostars_read',
+				'catalog'     => true,
+				'no_embedded' => true,
+				'image'       => 'mm_promostars_image',
+				'hint'        => 'Promostars: promostars.bg → Моят акаунт → Поръчки → Преглед → Печат → „Запази като PDF“ (ВСИЧКИ страници). Цените им са без ДДС: тук се превръщат в цена с ДДС. Снимките се теглят от сайта им.',
 			),
 		)
 	);
@@ -353,6 +364,7 @@ function mm_handle_import_apply() {
 	$stat = array( 'new_mat' => 0, 'new_var' => 0, 'moved' => 0, 'skipped' => 0, 'photos' => 0, 'errors' => array() );
 	$mi   = 0;
 	$ct_n = 0;
+	$by_url = array();
 	foreach ( $plan['models'] as $model => $g ) {
 		$mid = (int) $g['material_id'];
 		$nm  = isset( $names[ $mi ] ) && is_scalar( $names[ $mi ] ) ? trim( sanitize_text_field( (string) $names[ $mi ] ) ) : '';
@@ -418,11 +430,16 @@ function mm_handle_import_apply() {
 				$wpdb->update( mm_table( 'variants' ), array( 'supplier_code' => (string) $r['code'] ), array( 'id' => $vid ), array( '%s' ), array( '%d' ) );
 				$stat['new_var']++;
 				$photo = 0;
-				if ( $use_ct && $ct_n < 8 && ! empty( $r['product'] ) ) {
+				if ( $use_ct && ! empty( $r['product'] ) && isset( $by_url[ $r['product'] ] ) ) {
+					$photo = (int) $by_url[ $r['product'] ]; // същият артикул и цвят (друг размер): същата снимка, без ново теглене
+				} elseif ( $use_ct && $ct_n < 8 && ! empty( $r['product'] ) ) {
 					$ct_n++;
-					$bytes = mm_maxpen_catalog_bytes( $r['product'], $r['model'], $r['code'] );
+					$bytes = call_user_func( ! empty( $imp['image'] ) ? $imp['image'] : 'mm_maxpen_catalog_bytes', $r['product'], $r['model'], $r['code'] );
 					if ( '' !== $bytes ) {
 						$photo = mm_import_save_image( $bytes, $r['model'] . ' ' . $r['color'] );
+						if ( $photo ) {
+							$by_url[ $r['product'] ] = $photo;
+						}
 					}
 				}
 				if ( ! $photo && ! empty( $r['embedded'] ) ) {
@@ -578,7 +595,13 @@ function mm_import_upload_form() {
 	}
 	echo '</select></label><label>PDF на поръчката (до 5 МБ)<input class="mfd-field" type="file" name="pdf" accept="application/pdf,.pdf" required></label></div>';
 	echo '<button class="mfd-btn" type="submit">Прочети и покажи преглед</button></form>';
-	echo '<p class="mm-hint">Макс Пен: отворете поръчката в сайта им → Печат → „Запази като PDF“ (в евро, всички страници). Първо ще видите преглед; нищо не се записва, докато не потвърдите.</p>';
+	echo '<p class="mm-hint">';
+	foreach ( mm_importers() as $i ) {
+		if ( ! empty( $i['hint'] ) ) {
+			echo esc_html( $i['hint'] ) . '<br>';
+		}
+	}
+	echo 'Първо ще видите преглед; нищо не се записва, докато не потвърдите.</p>';
 }
 
 function mm_import_preview( $token, array $st ) {
@@ -632,7 +655,9 @@ function mm_import_preview( $token, array $st ) {
 	}
 	echo '<div class="mm-grid"><label>Дата на поръчката' . ( empty( $data['date'] ) ? ' (не е прочетена от PDF, проверете)' : '' ) . '<input class="mfd-field" type="date" name="date" value="' . esc_attr( ! empty( $data['date'] ) ? $data['date'] : wp_date( 'Y-m-d' ) ) . '" required></label><label>Транспорт (€ с ДДС, ако го плащате отделно)<input class="mfd-field" name="ship" inputmode="decimal" value="0"></label>';
 	echo '<label>Транспорт<select class="mfd-field" name="ship_alloc"><option value="1">Добави към себестойността (по стойност)</option><option value="0">Само като отделен разход</option></select></label>';
-	if ( ! empty( $imp['catalog'] ) ) {
+	if ( ! empty( $imp['catalog'] ) && ! empty( $imp['no_embedded'] ) ) {
+		echo '<input type="hidden" name="catalog" value="1"><p class="mm-hint">Снимките се теглят от сайта на доставчика (до 8 различни цвята наведнъж; останалите без снимка).</p>';
+	} elseif ( ! empty( $imp['catalog'] ) ) {
 		echo '<label>Снимки<select class="mfd-field" name="catalog"><option value="0">От PDF (бързо, 120 px)</option><option value="1">От каталога, при липса от PDF (по-бавно)</option></select></label>';
 	}
 	echo '</div><p class="mm-hint">Ако транспортът е различен от 0, цените по-горе ще се променят при записа (разпределят се по стойност, до цент). В тази поръчка доставката е „плащане на куриер“ и не е в PDF.</p>';
