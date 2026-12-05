@@ -22,6 +22,9 @@ function mm_messages() {
 		'cat_moved' => 'Материалите са преместени в категорията.',
 		'e_moveto' => 'Изберете доставчик и отделна категория и потвърдете преместването.',
 		'moved'    => 'Движението е записано.',
+		'moved_exp' => 'Движението е записано и е добавен разход.',
+		'e_mv_fin' => 'Плъгинът „Финанси“ не е активен – нищо не е записано. Активирайте го или махнете отметката за разход.',
+		'e_mv_amt' => 'За разход е нужна цена на единица (или цена в материала) и количество над 0 – нищо не е записано.',
 		'counted'  => 'Инвентаризацията е записана.',
 		'seeded'   => 'Добавени са примерни материали (с „пример“ в името).',
 		'e_perm'   => 'Нямате право за това действие.',
@@ -263,6 +266,15 @@ function mm_handle_move() {
 		$rows = mm_get_variant_rows( array( 'id' => $vid ), 1 );
 		$cost = $rows ? mm_row_fallback_cost( $rows[0] ) : null;
 	}
+	$want_exp = ( 'in' === $type && '1' === (string) mm_post( 'expense', '0' ) );
+	if ( $want_exp ) {
+		if ( ! function_exists( 'mf_record_entry' ) ) {
+			mm_back( 'move', 'e_mv_fin', array( 'mm_variant' => $vid ) );
+		}
+		if ( null === $qty || $qty <= 0 || null === $cost || $cost <= 0 ) {
+			mm_back( 'move', 'e_mv_amt', array( 'mm_variant' => $vid ) );
+		}
+	}
 	$r = mm_record_movement( $vid, $type, $qty, $cost, array(
 		'doc_ref' => mm_post_text( 'doc_ref' ),
 		'note'    => mm_post_text( 'note' ),
@@ -270,6 +282,26 @@ function mm_handle_move() {
 	if ( is_wp_error( $r ) ) {
 		$code = false !== strpos( $r->get_error_message(), 'достатъчно' ) ? 'e_stock' : ( 'mm_db' === $r->get_error_code() ? 'e_db' : 'e_qty' );
 		mm_back( 'move', $code, array( 'mm_variant' => $vid ) );
+	}
+	if ( $want_exp ) {
+		$d = sanitize_text_field( (string) mm_post( 'exp_date', '' ) );
+		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $d ) ) {
+			$d = wp_date( 'Y-m-d' );
+		}
+		$doc = mm_post_text( 'doc_ref' );
+		mf_record_entry(
+			array(
+				'type'       => 'expense',
+				'amount'     => round( $qty * $cost, 2 ),
+				'date'       => $d,
+				'category'   => 'Материали',
+				'party'      => mm_post_text( 'exp_party' ),
+				'source'     => 'move',
+				'source_ref' => 'mv-' . (int) $r,
+				'note'       => '' !== $doc ? 'Вход без документ: ' . $doc : 'Вход (ръчно движение)',
+			)
+		);
+		mm_back( 'move', 'moved_exp', array( 'mm_variant' => $vid ) );
 	}
 	mm_back( 'move', 'moved', array( 'mm_variant' => $vid ) );
 }

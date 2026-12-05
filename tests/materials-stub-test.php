@@ -139,4 +139,14 @@ $wpdb->log=[];mm_migrate_separate('4');$q=implode("\n",array_filter($wpdb->log,'
 $wpdb->log=[];mm_migrate_separate('5');t('migration runs also from 5 (0.7.0 installs)',count($wpdb->log)===1);
 $wpdb->log=[];mm_migrate_separate('6');t('migration does not run again at 6',count($wpdb->log)===0);
 
+
+$mvhead="\$wpdb->rows=[(object)['id'=>5,'stock_qty'=>'0','avg_cost'=>'0','base_unit'=>'бр']];\$wpdb->row=(object)['id'=>5,'stock_qty'=>'0','avg_cost'=>'0','material_id'=>1];";
+$o=$run($mvhead."\$_POST=['variant_id'=>'5','type'=>'in','qty'=>'2','cost'=>'3.5','expense'=>'1','exp_party'=>'Hans'];mm_handle_move();");
+t('move+expense without Finance plugin: refused, nothing saved',strpos($o,'e_mv_fin')!==false&&strpos($o,'"insert"')===false);
+$o=$run($mvhead."function mf_record_entry(\$a){echo 'EXP '.json_encode(\$a,JSON_UNESCAPED_UNICODE).\"\\n\";return 1;}\$_POST=['variant_id'=>'5','type'=>'in','qty'=>'2','cost'=>'3.5','expense'=>'1','exp_party'=>'Hans','exp_date'=>'2026-12-04'];mm_handle_move();");
+t('move+expense: expense recorded (qty x cost, date, party, source_ref)',strpos($o,'moved_exp')!==false&&strpos($o,'"amount":7')!==false&&strpos($o,'"date":"2026-12-04"')!==false&&strpos($o,'"party":"Hans"')!==false&&strpos($o,'"source_ref":"mv-')!==false);
+$o=$run($mvhead."function mf_record_entry(\$a){echo 'EXP '.json_encode(\$a).\"\\n\";return 1;}\$_POST=['variant_id'=>'5','type'=>'in','qty'=>'2','cost'=>'3.5'];mm_handle_move();");
+t('move without checkbox: no expense',strpos($o,'EXP ')===false&&strpos($o,'moved')!==false);
+$o=$run($mvhead."function mf_record_entry(\$a){echo 'EXP '.json_encode(\$a).\"\\n\";return 1;}\$_POST=['variant_id'=>'5','type'=>'out','qty'=>'1','expense'=>'1'];mm_handle_move();");
+t('expense checkbox ignored for non-in movements',strpos($o,'EXP ')===false);
 echo "ok=$ok bad=$bad\n";

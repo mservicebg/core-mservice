@@ -332,7 +332,13 @@ function mm_screen_move() {
 	echo '<label>Цена на базова единица с ДДС (само за вход; празно = от материала)<input class="mfd-field" name="cost" inputmode="decimal"></label>';
 	echo '<label>Документ (фактура, поръчка)<input class="mfd-field" name="doc_ref" maxlength="120"></label>';
 	echo '<label class="mm-wide">Бележка (при корекция: причина)<input class="mfd-field" name="note" maxlength="255"></label>';
-	echo '</div><button class="mfd-btn" type="submit">Запиши движението</button></form>';
+	echo '</div>';
+	if ( function_exists( 'mf_record_entry' ) ) {
+		echo '<fieldset class="mm-exp"><label class="mm-check"><input type="checkbox" name="expense" value="1"> Запиши и като РАЗХОД (само за вход: купено без документ или документът идва по-късно) – сума = количество × цена с ДДС</label>';
+		echo '<div class="mm-grid"><label>Дата на разхода<input class="mfd-field" type="date" name="exp_date" value="' . esc_attr( wp_date( 'Y-m-d' ) ) . '"></label><label>Доставчик (по желание)<input class="mfd-field" name="exp_party" maxlength="120" placeholder="напр. Hans"></label></div>';
+		echo '<p class="mm-hint">Когато документът дойде, НЕ го импортирай за същата стока – бройките и разходът ще се удвоят. Ако трябва, импортирай само артикулите без бройки.</p></fieldset>';
+	}
+	echo '<button class="mfd-btn" type="submit">Запиши движението</button></form>';
 	echo '<p class="mm-hint">Количествата са в базова единица (бр, см² или см). Движенията не се редактират; грешка се поправя с обратно движение.</p>';
 }
 
