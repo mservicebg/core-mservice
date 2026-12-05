@@ -102,4 +102,64 @@ final class MM_Pdf_Text {
 		}
 		return $out;
 	}
+
+	/**
+	 * JPEG снимки (DCTDecode, квадратни, най-малко 80 px) по реда на изрисуване, като base64. Лога и икони се пропускат.
+	 * Връща масив от страници; всяка е масив от base64 низове (една и съща снимка се повтаря, ако е изрисувана няколко пъти).
+	 */
+	public static function images( $file ) {
+		$pdf = (string) file_get_contents( $file, false, null, 0, 5242881 );
+		if ( '' === $pdf || strlen( $pdf ) > 5242880 || 0 !== strpos( $pdf, '%PDF-' ) ) {
+			throw new RuntimeException( 'Невалиден PDF.' );
+		}
+		preg_match_all( '/(?:^|\r?\n)(\d+) 0 obj\s*\r?\n(.*?)\r?\nendobj\b/s', $pdf, $a, PREG_SET_ORDER );
+		$objs = array();
+		foreach ( $a as $r ) {
+			$objs[ (int) $r[1] ] = $r[2];
+		}
+		$jpeg = array();
+		$out  = array();
+		foreach ( $objs as $o ) {
+			if ( ! preg_match( '/\/Type\s*\/Page\b/', $o ) || ! preg_match( '/\/Contents\s+(\d+) 0 R/', $o, $c ) || ! preg_match( '/\/XObject\s*<<(.*?)>>/s', $o, $xo ) ) {
+				continue;
+			}
+			$names = array();
+			preg_match_all( '/\/(X\d+)\s+(\d+) 0 R/', $xo[1], $xs, PREG_SET_ORDER );
+			foreach ( $xs as $r ) {
+				$names[ $r[1] ] = (int) $r[2];
+			}
+			$s    = MM_Maxpen_Native::stream( isset( $objs[ (int) $c[1] ] ) ? $objs[ (int) $c[1] ] : '' );
+			$list = array();
+			preg_match_all( '/\/(X\d+)\s+Do\b/', $s, $ds );
+			foreach ( $ds[1] as $nm ) {
+				if ( ! isset( $names[ $nm ] ) ) {
+					continue;
+				}
+				$id = $names[ $nm ];
+				if ( ! array_key_exists( $id, $jpeg ) ) {
+					$jpeg[ $id ] = self::jpeg_of( isset( $objs[ $id ] ) ? $objs[ $id ] : '' );
+				}
+				if ( null !== $jpeg[ $id ] ) {
+					$list[] = $jpeg[ $id ];
+				}
+			}
+			$out[] = $list;
+		}
+		return $out;
+	}
+
+	private static function jpeg_of( $obj ) {
+		if ( ! preg_match( '/\A(.*?)\bstream\r?\n/s', $obj, $m ) ) {
+			return null;
+		}
+		$h = $m[1];
+		if ( ! preg_match( '/\/Subtype\s*\/Image\b/', $h ) || ! preg_match( '/\/Filter\s*(?:\[\s*)?\/DCTDecode\b/', $h ) || ! preg_match( '/\/Width\s+(\d+)/', $h, $w ) || ! preg_match( '/\/Height\s+(\d+)/', $h, $ht ) || ! preg_match( '/\/Length\s+(\d+)\b(?!\s+\d+\s+R)/', $h, $n ) ) {
+			return null;
+		}
+		if ( (int) $w[1] !== (int) $ht[1] || (int) $w[1] < 80 || (int) $n[1] > 2 * MB_IN_BYTES ) {
+			return null;
+		}
+		$bytes = substr( $obj, strlen( $m[0] ), (int) $n[1] );
+		return ( strlen( $bytes ) === (int) $n[1] && 0 === strpos( $bytes, "\xFF\xD8" ) ) ? base64_encode( $bytes ) : null;
+	}
 }

@@ -48,7 +48,23 @@ t('other colour not used',!in_array('https://promostars.bg/u/red.jpg',$c,true));
 $c2=MM_Promostars::image_candidates('<meta property="og:image" content="http://insecure/x.jpg"><meta property="og:image" content="javascript:alert(1)">','26-black'); t('only https images',$c2===[]);
 t('model_of / split',MM_Promostars::model_of('Тениски Промостарс модел Heavy 170')==='Heavy 170'&&MM_Promostars::split_title('A - B - 26 Black')===['A - B','26 Black']);
 
+
+// --- количка
+$CT='Количка Цвят : Размер : Склад : Продукт Цен а Количест во Об що × Classic - 26 Black 26 Black ONE България 1.7 6 € 5 8.80 € × Детски тениски Промостарс модел Standard Kid 150 - 32 Royal Blue 32 Royal Blue 144 България 2.3 7 € 2 4.74 € × Тениски Промостарс модел Heavy 170 - 26 Black 26 Black M България 3.3 0 € 2 6.60 € × Тениски Промостарс модел Heavy 170 - 26 Black 26 Black L България 3.3 0 € 2 6.60 € × Тениски Промостарс модел Heavy 170 - 26 Black 26 Black XL България 3.3 0 € 2 6.60 € Съгласен съм с общите условия Количка 13 Начало Количка 12/5/26, 2:42 PM Cart | promostars.bg Обща сума на количката Общо 33.34 € ДДС 20% ( изчислено за България ) 6.67 € Общо 40.01 € Приключване на поръчката';
+$im=['AAA','BBB','CCC','CCC','CCC'];
+$c=MM_Promostars::parse_cart($CT,$im);
+t('cart: 5 rows',count($c['rows'])===5&&$c['date']==='2026-12-05'&&$c['order']==='05.12.2026 14:42');
+t('cart: same codes as the order import',array_column($c['rows'],'code')===array_column($r['rows'],'code')&&array_column($c['rows'],'color')===array_column($r['rows'],'color')&&array_column($c['rows'],'model')===array_column($r['rows'],'model'));
+t('cart: gross prices and sum',abs($c['rows'][0]['total']-10.56)<0.001&&abs($c['sum']-40.01)<0.001&&$c['grand']==='40.01');
+t('cart: images by row',$c['rows'][0]['embedded']==='AAA'&&$c['rows'][1]['embedded']==='BBB'&&$c['rows'][4]['embedded']==='CCC'&&$c['images_ok']===true);
+$c2=MM_Promostars::parse_cart($CT,['AAA']);t('cart: image count mismatch flagged',$c2['images_ok']===false&&!isset($c2['rows'][0]['embedded']));
+t('cart: bad sum rejected',strpos(fails(function()use($CT){MM_Promostars::parse_cart(str_replace('Общо 33.34','Общо 34.34',$CT));}),'не съвпада')!==false);
+t('cart: bad price*qty rejected',strpos(fails(function()use($CT){MM_Promostars::parse_cart(str_replace('1.7 6 € 5','1.9 6 € 5',$CT));}),'Невалиден ред')!==false);
+t('cart: vat 9 rejected',strpos(fails(function()use($CT){MM_Promostars::parse_cart(str_replace('ДДС 20%','ДДС 9%',$CT));}),'ставка')!==false);
+t('cart: unreadable colour rejected',strpos(fails(function()use($CT){MM_Promostars::parse_cart(str_replace('Heavy 170 - 26 Black 26 Black M','Heavy 170 - 26 Black 27 Red M',$CT));}),'цветът')!==false);
+t('cart: not a cart',fails(function(){MM_Promostars::parse_cart('Поръчка #1');})!=='');
 // истински файл (по желание)
 $f=getenv('PS_SAMPLE');
+$g=getenv('PS_CART');if($g&&is_file($g)){$cc=mm_promostars_cart_read($g);t('real cart PDF: 5 rows, photos, 40.01',count($cc['rows'])===5&&abs($cc['sum']-40.01)<0.001&&strlen($cc['rows'][2]['embedded'])>1000&&$cc['rows'][2]['embedded']===$cc['rows'][4]['embedded']);}
 if($f&&is_file($f)){$rr=mm_promostars_read($f);t('real PDF: 5 rows, 40.01',count($rr['rows'])===5&&abs($rr['sum']-40.01)<0.001);t('real PDF: urls',isset($rr['rows'][4]['product'])&&isset($rr['rows'][0]['product']));}
 echo "ok=$ok bad=$bad\n";

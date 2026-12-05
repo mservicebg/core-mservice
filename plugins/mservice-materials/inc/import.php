@@ -26,6 +26,14 @@ function mm_importers() {
 				'catalog'  => true,
 				'hint'     => 'Макс Пен: отворете поръчката в сайта им → Печат → „Запази като PDF“ (в евро, всички страници).',
 			),
+			'promostars_cart' => array(
+				'title'        => 'Promostars - количка',
+				'supplier'     => 'Promostars',
+				'code'         => 'PS',
+				'parse'        => 'mm_promostars_cart_read',
+				'catalog_only' => true,
+				'hint'         => 'Promostars количка (преди поръчката): promostars.bg → Количка → Печат → „Запази като PDF“. Създава артикулите със СНИМКИТЕ от количката, без наличност и без разход. После поръчката се качва като „Promostars“ и само заприходява.',
+			),
 			'promostars' => array(
 				'title'       => 'Promostars',
 				'supplier'    => 'Promostars',
@@ -283,7 +291,8 @@ function mm_handle_import_apply() {
 	if ( ! $st || ! isset( $reg[ $st['importer'] ] ) ) {
 		mm_back( 'import', 'e_imp_gone' );
 	}
-	if ( ! function_exists( 'mf_record_entry' ) ) {
+	$cat_only = ! empty( $reg[ $st['importer'] ]['catalog_only'] );
+	if ( ! $cat_only && ! function_exists( 'mf_record_entry' ) ) {
 		mm_back( 'import', 'e_imp_fin', array( 'mm_tok' => $token ) );
 	}
 	if ( mm_engine_problem() ) {
@@ -367,7 +376,8 @@ function mm_handle_import_apply() {
 	$by_url = array();
 	$GLOBALS['mm_img_notes'] = array();
 	// Снимка за ред: от каталога на доставчика (един адрес = едно теглене), иначе вградената от PDF. Връща id на файл или 0.
-	$get_photo = function ( $r ) use ( &$ct_n, &$by_url, $use_ct, $imp ) {
+	$by_emb    = array();
+	$get_photo = function ( $r ) use ( &$ct_n, &$by_url, &$by_emb, $use_ct, $imp ) {
 		$photo = 0;
 		if ( $use_ct && ! empty( $r['product'] ) && isset( $by_url[ $r['product'] ] ) ) {
 			return (int) $by_url[ $r['product'] ];
@@ -389,7 +399,14 @@ function mm_handle_import_apply() {
 			$GLOBALS['mm_img_notes'][] = 'Няма адрес на артикул в PDF-а за ' . $r['model'] . '.';
 		}
 		if ( ! $photo && ! empty( $r['embedded'] ) ) {
+			$h = md5( $r['embedded'] ); // същата снимка на няколко реда (размери) се записва веднъж
+			if ( isset( $by_emb[ $h ] ) ) {
+				return (int) $by_emb[ $h ];
+			}
 			$photo = mm_import_save_image( (string) base64_decode( $r['embedded'], true ), $r['model'] . ' ' . $r['color'] );
+			if ( $photo ) {
+				$by_emb[ $h ] = $photo;
+			}
 		}
 		return (int) $photo;
 	};
@@ -463,7 +480,7 @@ function mm_handle_import_apply() {
 					$wpdb->query( $wpdb->prepare( 'UPDATE ' . mm_table( 'materials' ) . ' SET photo_id=%d WHERE id=%d AND photo_id=0', $photo, $mid ) );
 					$stat['photos']++;
 				}
-			} elseif ( $use_ct && $r['hit'] && ! (int) $r['hit']->photo_id ) {
+			} elseif ( $r['hit'] && ! (int) $r['hit']->photo_id && ( $use_ct || ! empty( $r['embedded'] ) ) ) {
 				// вариантът съществува без снимка (напр. първото теглене е пропаднало): опит отново
 				$photo = $get_photo( $r );
 				if ( $photo ) {
@@ -471,6 +488,9 @@ function mm_handle_import_apply() {
 					$wpdb->query( $wpdb->prepare( 'UPDATE ' . mm_table( 'materials' ) . ' SET photo_id=%d WHERE id=%d AND photo_id=0', $photo, $mid ) );
 					$stat['photos']++;
 				}
+			}
+			if ( $cat_only ) {
+				continue; // количка: само артикули и снимки, без наличност и разход
 			}
 			if ( mm_import_done( $vid, $ref ) ) {
 				$stat['skipped']++;
@@ -502,7 +522,11 @@ function mm_handle_import_apply() {
 
 	// Разходът се записва само ако всички редове са заприходени (иначе повторно пускане довършва).
 	$stat['finance'] = '';
-	if ( ! $stat['errors'] ) {
+	if ( $cat_only ) {
+		if ( ! $stat['errors'] ) {
+			delete_transient( 'mm_imp_' . $token );
+		}
+	} elseif ( ! $stat['errors'] ) {
 		$date = sanitize_text_field( (string) mm_post( 'date', '' ) );
 		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
 			$date = ! empty( $data['date'] ) ? $data['date'] : wp_date( 'Y-m-d' );
@@ -551,7 +575,7 @@ function mm_handle_import_apply() {
 			delete_transient( 'mm_imp_' . $token );
 		}
 	}
-	set_transient( 'mm_imp_res_' . get_current_user_id(), array( 'ref' => $ref, 'stat' => $stat ), 600 );
+	set_transient( 'mm_imp_res_' . get_current_user_id(), array( 'ref' => $ref, 'stat' => $stat, 'catonly' => $cat_only ), 600 );
 	wp_safe_redirect( mm_url( 'import', array( 'mm_res' => 1, 'mm_tok' => $stat['errors'] ? $token : '' ) ) );
 	exit;
 }
@@ -593,6 +617,9 @@ function mm_screen_import() {
 	$res = mm_get( 'mm_res' ) ? get_transient( 'mm_imp_res_' . get_current_user_id() ) : null;
 	if ( is_array( $res ) ) {
 		$s = $res['stat'];
+		if ( ! empty( $res['catonly'] ) ) {
+			echo '<div class="mfd-alert mm-ok" role="status"><strong>' . esc_html( $res['ref'] ) . '</strong>: нови материали ' . (int) $s['new_mat'] . ', нови варианти ' . (int) $s['new_var'] . ', снимки ' . (int) $s['photos'] . '. Без наличност и без разход. Когато дойде поръчката, качи я като „Promostars“: само ще заприходи.</div>';
+		} else
 		echo '<div class="mfd-alert mm-ok" role="status"><strong>' . esc_html( $res['ref'] ) . '</strong>: нови материали ' . (int) $s['new_mat'] . ', нови варианти ' . (int) $s['new_var'] . ', заприходени реда ' . (int) $s['moved'] . ', пропуснати (вече заприходени) ' . (int) $s['skipped'] . ', снимки ' . (int) $s['photos'] . '. Разход във Финанси: ' . esc_html( array( 'ok' => 'записан', 'exists' => 'вече съществуваше', 'err' => 'ГРЕШКА', '' => 'не е записан (има грешки)' )[ $s['finance'] ] ) . '.</div>';
 		if ( ! empty( $s['notes'] ) ) {
 			echo '<div class="mfd-alert mfd-alert-err"><strong>Снимки:</strong> ' . esc_html( implode( ' · ', $s['notes'] ) ) . '</div>';
@@ -634,6 +661,7 @@ function mm_import_preview( $token, array $st ) {
 	$reg  = mm_importers();
 	$imp  = $reg[ $st['importer'] ];
 	$data = $st['data'];
+	$cat_only = ! empty( $imp['catalog_only'] );
 	$ref  = $imp['title'] . ' #' . $data['order'];
 	$sup  = mm_import_find_supplier( $imp['supplier'] );
 	$ship = mm_parse_decimal( mm_get( 'ship', '0' ) );
@@ -650,7 +678,7 @@ function mm_import_preview( $token, array $st ) {
 	if ( ! $sup ) {
 		echo '<p class="mm-hint">Доставчикът „' . esc_html( $imp['supplier'] ) . '“ ще бъде създаден.</p>';
 	}
-	if ( ! function_exists( 'mf_record_entry' ) ) {
+	if ( ! $cat_only && ! function_exists( 'mf_record_entry' ) ) {
 		echo '<div class="mfd-alert mfd-alert-err">Активирайте „Финанси“, за да може да се заприходи.</div>';
 	}
 
@@ -668,16 +696,23 @@ function mm_import_preview( $token, array $st ) {
 		echo '<table class="mfd-table mm-table"><thead><tr><th>Внеси</th><th></th><th>Код</th><th>Цвят</th><th class="num">Бр.</th><th class="num">Ред с ДДС</th><th class="num">Цена/бр.</th><th>Статус</th></tr></thead><tbody>';
 		foreach ( $g['rows'] as $ri ) {
 			$r   = $plan['rows'][ $ri ];
-			$img = ! empty( $r['embedded'] ) ? '<img src="data:image/png;base64,' . esc_attr( $r['embedded'] ) . '" alt="" width="40" height="40">' : '<span class="mm-nophoto">▤</span>';
+			$img = ! empty( $r['embedded'] ) ? '<img src="data:image/' . ( 0 === strpos( $r['embedded'], '/9j/' ) ? 'jpeg' : 'png' ) . ';base64,' . esc_attr( $r['embedded'] ) . '" alt="" width="40" height="40">' : '<span class="mm-nophoto">▤</span>';
 			if ( $r['hit'] ) {
 				$status = $r['done'] ? 'вече заприходено' . ( ! empty( $imp['catalog'] ) && ! (int) $r['hit']->photo_id ? ' · без снимка: ще се опита пак' : '' ) : 'съществува (' . $r['hit']->sku . ') → +' . $r['qty'];
 			} else {
 				$status = 'нов вариант';
 			}
-			echo '<tr><td><input type="checkbox" name="pick[' . (int) $ri . ']" value="1"' . ( $r['done'] && ! ( ! empty( $imp['catalog'] ) && $r['hit'] && ! (int) $r['hit']->photo_id ) ? '' : ' checked' ) . ' aria-label="Внеси"></td><td>' . $img . '</td><td>' . esc_html( $r['code'] ) . '</td><td>' . esc_html( $r['color'] ) . '</td><td class="num">' . (int) $r['qty'] . '</td><td class="num">' . esc_html( mm_money( $r['total'] ) ) . '</td><td class="num">' . esc_html( mm_cost_fmt( $r['cost'] ) ) . '</td><td>' . esc_html( $status ) . '</td></tr>';
+			if ( $cat_only ) {
+				$status = $r['hit'] ? 'съществува (' . $r['hit']->sku . ')' . ( (int) $r['hit']->photo_id ? '' : ' · ще получи снимка' ) : 'нов вариант';
+			}
+			echo '<tr><td><input type="checkbox" name="pick[' . (int) $ri . ']" value="1"' . ( $cat_only ? ( $r['hit'] && (int) $r['hit']->photo_id ? '' : ' checked' ) : ( $r['done'] && ! ( ! empty( $imp['catalog'] ) && $r['hit'] && ! (int) $r['hit']->photo_id ) ? '' : ' checked' ) ) . ' aria-label="Внеси"></td><td>' . $img . '</td><td>' . esc_html( $r['code'] ) . '</td><td>' . esc_html( $r['color'] ) . '</td><td class="num">' . (int) $r['qty'] . '</td><td class="num">' . esc_html( mm_money( $r['total'] ) ) . '</td><td class="num">' . esc_html( mm_cost_fmt( $r['cost'] ) ) . '</td><td>' . esc_html( $status ) . '</td></tr>';
 		}
 		echo '</tbody></table></div>';
 		$mi++;
+	}
+	if ( $cat_only ) {
+		echo '<input type="hidden" name="ship" value="0"><input type="hidden" name="ship_alloc" value="1"><button class="mfd-btn" type="submit">Създай артикулите със снимките</button><p class="mm-hint">Без наличност и без разход: нищо не се заприходява, докато не качиш самата поръчка.</p></form>';
+		return;
 	}
 	echo '<div class="mm-grid"><label>Дата на поръчката' . ( empty( $data['date'] ) ? ' (не е прочетена от PDF, проверете)' : '' ) . '<input class="mfd-field" type="date" name="date" value="' . esc_attr( ! empty( $data['date'] ) ? $data['date'] : wp_date( 'Y-m-d' ) ) . '" required></label><label>Транспорт (€ с ДДС, ако го плащате отделно)<input class="mfd-field" name="ship" inputmode="decimal" value="0"></label>';
 	echo '<label>Транспорт<select class="mfd-field" name="ship_alloc"><option value="1">Добави към себестойността (по стойност)</option><option value="0">Само като отделен разход</option></select></label>';

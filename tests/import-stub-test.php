@@ -187,6 +187,35 @@ $GLOBALS['MODE']='ok';
 // og:image с обратен ред на атрибутите
 $c=MM_Promostars::image_candidates('<meta content="https://promostars.bg/u/a.jpg" property="og:image" />','');t('og:image reversed attr order',$c===['https://promostars.bg/u/a.jpg']);
 t('api candidates',MM_Promostars::api_candidates('[{"images":[{"src":"https://promostars.bg/x.jpg"},{"src":"http://bad/x.jpg"}]}]')===['https://promostars.bg/x.jpg']&&MM_Promostars::api_candidates('nonsense')===[]);
+
+// --- Promostars количка: само артикули и снимки, после поръчката заприходява
+$jpg=base64_encode(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='));
+$CT='Количка × Cap - 26 Black 26 Black ONE България 1.7 6 € 5 8.80 € × Тениски Промостарс модел Cart Tee - 26 Black 26 Black M България 3.3 0 € 2 6.60 € × Тениски Промостарс модел Cart Tee - 26 Black 26 Black L България 3.3 0 € 2 6.60 € Съгласен съм Обща сума на количката Общо 22.00 € ДДС 20% ( изчислено за България ) 4.40 € Общо 26.40 €';
+$jpg2=base64_encode(base64_decode($jpg)."\0"); /* друга снимка (други байтове) за тениската */
+$cd=MM_Promostars::parse_cart($CT,[$jpg,$jpg2,$jpg2]);
+set_transient('mm_imp_cart1',['uid'=>1,'importer'=>'promostars_cart','data'=>$cd]);
+$m1=count($wpdb->t['materials']);$v1=count($wpdb->t['variants']);$mv1=count($wpdb->t['movements']);$en1=count($wpdb->t['mf_entries']);$a1=$ATT;
+ob_start();$_GET=['mm_tok'=>'cart1'];mm_screen_import();$h=ob_get_clean();
+t('cart preview: no money form, own button',strpos($h,'Създай артикулите със снимките')!==false&&strpos($h,'name="ship_alloc" value="1"')!==false&&strpos($h,'Заприходи и запиши')===false&&strpos($h,'name="date"')===false&&substr_count($h,'нов вариант')===3);
+$_POST=['token'=>'cart1','ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,3,1),'name'=>[0=>'Шапка',1=>'Тениска карт'],'cat'=>[0=>1,1=>1]];
+call('mm_handle_import_apply');
+t('cart apply: materials+variants, NO stock, NO finance',count($wpdb->t['materials'])===$m1+2&&count($wpdb->t['variants'])===$v1+3&&count($wpdb->t['movements'])===$mv1&&count($wpdb->t['mf_entries'])===$en1);
+$ph=array_values(array_filter($wpdb->t['variants'],function($x){return strpos($x->supplier_code,'CART-TEE/')===0;}));
+t('cart apply: photos set, same picture saved once for sizes',count($ph)===2&&$ph[0]->photo_id>0&&$ph[0]->photo_id===$ph[1]->photo_id&&$ATT===$a1+2);
+$rs=get_transient('mm_imp_res_1');t('cart result flag',!empty($rs['catonly'])&&$rs['stat']['moved']===0);
+ob_start();$_GET=['mm_res'=>'1'];mm_screen_import();$h=ob_get_clean();t('cart result text',strpos($h,'Без наличност и без разход')!==false);
+t('cart transient cleared',mm_import_state('cart1')===null);
+// после реалната поръчка със същите кодове: само заприходява върху вече създадените варианти
+$OT='Поръчка #70001 бе извършена на декември 5, 2026 Продукт Общо Cap - 26 Black × 5 ONE България 8.80 € Тениски Промостарс модел Cart Tee - 26 Black × 2 M България 6.60 € Тениски Промостарс модел Cart Tee - 26 Black × 2 L България 6.60 € Междинна сума : 22.00 € ДДС 20%: 4.40 € Общо : 26.40 €';
+$od=MM_Promostars::parse($OT);
+set_transient('mm_imp_ord1',['uid'=>1,'importer'=>'promostars','data'=>$od]);
+ob_start();$_GET=['mm_tok'=>'ord1'];mm_screen_import();$h=ob_get_clean();t('order after cart: all variants exist',substr_count($h,'съществува (')===3&&substr_count($h,'нов вариант')===0&&strpos($h,'→ съществуващ материал')!==false);
+$_POST=['token'=>'ord1','date'=>'2026-12-05','ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,3,1)];call('mm_handle_import_apply');
+t('order after cart: stock in, no new materials/variants, expense once',count($wpdb->t['materials'])===$m1+2&&count($wpdb->t['variants'])===$v1+3&&count($wpdb->t['movements'])===$mv1+3&&count($wpdb->t['mf_entries'])===$en1+1);
+$cl=null;foreach($wpdb->t['variants'] as $x)if($x->supplier_code==='CAP/26-BLACK/ONE')$cl=$x; $cl2=array_values(array_filter($wpdb->t['variants'],function($x){return $x->supplier_code==='CAP/26-BLACK/ONE';}));
+t('order after cart: photo kept from cart',count($cl2)>=1&&$cl2[count($cl2)-1]->photo_id>0);
+// формата показва и количката
+ob_start();$_GET=[];mm_import_upload_form();$h=ob_get_clean(); t('upload form has cart option',strpos($h,'value="promostars_cart"')!==false&&strpos($h,'преди поръчката')!==false);
 // формата показва подсказка и за двамата доставчици
 ob_start();$_GET=[];mm_import_upload_form();$h=ob_get_clean(); t('upload form lists both',strpos($h,'value="promostars"')!==false&&strpos($h,'Promostars:')!==false&&strpos($h,'Макс Пен:')!==false);
 echo "ok=$ok bad=$bad\n";

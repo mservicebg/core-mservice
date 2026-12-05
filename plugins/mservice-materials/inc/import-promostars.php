@@ -89,20 +89,11 @@ final class MM_Promostars {
 				throw new RuntimeException( 'Невалиден ред: ' . trim( $r[1] ) );
 			}
 			list( $name, $color ) = self::split_title( $r[1] );
-			$model = self::model_of( $name );
-			$label = trim( $color . ( '' !== $siz ? ' / ' . $siz : '' ) );
-			$code  = strtoupper( self::color_slug( $model ) . '/' . self::color_slug( $color ) . ( '' !== $siz ? '/' . $siz : '' ) );
-			if ( strlen( $code ) > 60 ) { // полето е 60 знака: кратко име + отпечатък, за да остане уникален
-				$code = substr( $code, 0, 51 ) . '~' . substr( md5( $code ), 0, 8 );
-			}
-			$net  += $tot;
-			$gross = round( $tot * ( 1 + self::VAT / 100 ), 2 );
-			$row   = array( 'model' => $model, 'code' => $code, 'color' => $label, 'qty' => $qty, 'listed' => number_format( $tot / $qty, 4, '.', '' ), 'discount' => '0', 'vat' => number_format( $gross - $tot, 2, '.', '' ), 'total' => $gross, 'price' => number_format( $gross / $qty, 6, '.', '' ), 'cslug' => self::color_slug( $color ), 'title' => trim( $name ) );
+			$net += $tot;
+			$row  = self::row( $name, $color, $siz, $qty, $tot );
+			$code = $row['code'];
 			if ( isset( $rows[ $code ] ) ) { // същият артикул два пъти: събира се
-				$rows[ $code ]['qty']  += $qty;
-				$rows[ $code ]['total'] = round( $rows[ $code ]['total'] + $gross, 2 );
-				$rows[ $code ]['vat']   = number_format( (float) $rows[ $code ]['vat'] + $gross - $tot, 2, '.', '' );
-				$rows[ $code ]['price'] = number_format( $rows[ $code ]['total'] / $rows[ $code ]['qty'], 6, '.', '' );
+				$rows[ $code ] = self::merge( $rows[ $code ], $row );
 				continue;
 			}
 			$rows[ $code ] = $row;
@@ -114,10 +105,95 @@ final class MM_Promostars {
 		return array( 'order' => $order, 'date' => $date, 'rows' => $rows, 'sum' => round( array_sum( array_column( $rows, 'total' ) ), 2 ), 'grand' => $grand[1] );
 	}
 
+
+	/** Ред от нето сума: превръща в цена с ДДС и прави стабилен код артикул/цвят/размер. */
+	public static function row( $name, $color, $size, $qty, $net_total ) {
+		$model = self::model_of( $name );
+		$label = trim( $color . ( '' !== $size ? ' / ' . $size : '' ) );
+		$code  = strtoupper( self::color_slug( $model ) . '/' . self::color_slug( $color ) . ( '' !== $size ? '/' . $size : '' ) );
+		if ( strlen( $code ) > 60 ) { // полето е 60 знака: кратко име + отпечатък, за да остане уникален
+			$code = substr( $code, 0, 51 ) . '~' . substr( md5( $code ), 0, 8 );
+		}
+		$gross = round( $net_total * ( 1 + self::VAT / 100 ), 2 );
+		return array( 'model' => $model, 'code' => $code, 'color' => $label, 'qty' => $qty, 'listed' => number_format( $net_total / $qty, 4, '.', '' ), 'discount' => '0', 'vat' => number_format( $gross - $net_total, 2, '.', '' ), 'total' => $gross, 'price' => number_format( $gross / $qty, 6, '.', '' ), 'cslug' => self::color_slug( $color ), 'title' => trim( $name ) );
+	}
+
+	public static function merge( array $a, array $b ) {
+		$a['qty']  += $b['qty'];
+		$a['total'] = round( $a['total'] + $b['total'], 2 );
+		$a['vat']   = number_format( (float) $a['vat'] + (float) $b['vat'], 2, '.', '' );
+		$a['price'] = number_format( $a['total'] / $a['qty'], 6, '.', '' );
+		return $a;
+	}
+
+	/** Количка (promostars.bg/cart): артикул + цвят + размер, цена, брой, сума; снимките са вградени в PDF-а. */
+	public static function parse_cart( $text, array $images = array() ) {
+		$mon = '';
+		$date = '';
+		if ( preg_match( '~(\d{1,2})/(\d{1,2})/(\d{2}),\s*(\d{1,2}):(\d{2})\s*(AM|PM)~', $text, $d ) ) {
+			$h    = ( (int) $d[4] % 12 ) + ( 'PM' === $d[6] ? 12 : 0 );
+			$date = sprintf( '%04d-%02d-%02d', 2000 + (int) $d[3], $d[1], $d[2] );
+			$mon  = sprintf( '%02d.%02d.%04d %02d:%02d', $d[2], $d[1], 2000 + (int) $d[3], $h, $d[5] );
+		}
+		if ( ! preg_match( '/Обща\s+сума\s+на\s+количката\s+Общо\s*:?\s*([\d.,]+)\s*€\s+ДДС\s*(\d+)%[^€]*?([\d.,]+)\s*€\s+Общо\s*:?\s*([\d.,]+)\s*€/u', $text, $t ) ) {
+			throw new RuntimeException( 'Не са намерени общата сума и ДДС на количката. Запази ВСИЧКИ страници. Нужен е PDF от promostars.bg/cart.' );
+		}
+		if ( (int) $t[2] !== self::VAT ) {
+			throw new RuntimeException( 'ДДС ставката е ' . (int) $t[2] . '%, очаквана е 20%. Нищо не е импортирано.' );
+		}
+		$start = mb_strpos( $text, '×' );
+		$end   = preg_match( '/Съгласен\s+съм|Обща\s+сума\s+на\s+количката/u', $text, $e, PREG_OFFSET_CAPTURE ) ? $e[0][1] : strlen( $text );
+		if ( false === $start ) {
+			throw new RuntimeException( 'Не са намерени редове с продукти.' );
+		}
+		$reg = preg_replace( '/(\d\.\d)\s(\d)\s*€/u', '$1$2 €', substr( $text, strpos( $text, '×' ), max( 0, $end - strpos( $text, '×' ) ) ) );
+		preg_match_all( '/×\s+(.+?)\s+България\s+([\d.]+)\s*€\s+(\d+)\s+([\d.,]+)\s*€/u', $reg, $m, PREG_SET_ORDER );
+		if ( ! $m || count( $m ) > 300 ) {
+			throw new RuntimeException( 'Не са разпознати редове с продукти.' );
+		}
+		$rows = array();
+		$net  = 0.0;
+		foreach ( $m as $i => $r ) {
+			$qty = (int) $r[3];
+			$tot = self::num( $r[4] );
+			if ( $qty < 1 || $tot <= 0 || abs( self::num( $r[2] ) * $qty - $tot ) > 0.05 ) {
+				throw new RuntimeException( 'Невалиден ред (цена × брой не дава сумата): ' . trim( $r[1] ) );
+			}
+			$words = preg_split( '/\s+/u', trim( $r[1] ) );
+			$size  = array_pop( $words );
+			list( $name, $tail ) = self::split_title( implode( ' ', $words ) );
+			$tw = '' === $tail ? array() : preg_split( '/\s+/u', $tail );
+			if ( ! $tw || count( $tw ) % 2 || array_slice( $tw, 0, count( $tw ) / 2 ) !== array_slice( $tw, count( $tw ) / 2 ) ) {
+				throw new RuntimeException( 'Не е разпознат цветът на ред: ' . trim( $r[1] ) );
+			}
+			$color = implode( ' ', array_slice( $tw, 0, count( $tw ) / 2 ) );
+			$net  += $tot;
+			$row   = self::row( $name, $color, $size, $qty, $tot );
+			if ( count( $images ) === count( $m ) ) {
+				$row['embedded'] = $images[ $i ];
+			}
+			$code = $row['code'];
+			if ( isset( $rows[ $code ] ) ) {
+				$keep = isset( $rows[ $code ]['embedded'] ) ? $rows[ $code ]['embedded'] : null;
+				$rows[ $code ] = self::merge( $rows[ $code ], $row );
+				if ( null !== $keep ) {
+					$rows[ $code ]['embedded'] = $keep;
+				}
+				continue;
+			}
+			$rows[ $code ] = $row;
+		}
+		if ( abs( $net - self::num( $t[1] ) ) > 0.01 ) {
+			throw new RuntimeException( 'Сумата на редовете (' . number_format( $net, 2 ) . ') не съвпада с общата на количката (' . $t[1] . '). Нищо не е импортирано.' );
+		}
+		$rows = array_values( $rows );
+		return array( 'order' => '' !== $mon ? $mon : 'количка', 'date' => $date, 'rows' => $rows, 'sum' => round( array_sum( array_column( $rows, 'total' ) ), 2 ), 'grand' => $t[4], 'images_ok' => count( $images ) === count( $m ) );
+	}
+
 	/** Адреси на артикулите от препратките в PDF-а, по реда на различните артикул+цвят (както в таблицата). */
 	public static function product_urls( $file ) {
 		$pdf = (string) file_get_contents( $file, false, null, 0, 5242881 );
-		preg_match_all( '~/URI\s*\((https://promostars\.bg/product/[^()\s]+)\)~', $pdf, $a );
+		preg_match_all( '~/URI\s*\((https://promostars\.bg/product/[^()\s]+attribute_pa_color=[^()\s]+)\)~', $pdf, $a );
 		return array_values( array_unique( $a[1] ) );
 	}
 
@@ -273,4 +349,18 @@ function mm_promostars_image( $url, $model, $code ) {
 		mm_img_note( 'Снимка: ' . ( $ic ? 'HTTP ' . $ic : $ib ) . '.' );
 	}
 	return '';
+}
+
+
+function mm_promostars_cart_read( $file ) {
+	$pages  = MM_Pdf_Text::images( $file );
+	$images = array();
+	foreach ( $pages as $pg ) {
+		$images = array_merge( $images, $pg );
+	}
+	$d = MM_Promostars::parse_cart( MM_Promostars::text( $file ), $images );
+	if ( empty( $d['images_ok'] ) ) {
+		throw new RuntimeException( 'Снимките в количката (' . count( $images ) . ') не съвпадат с редовете. Запази PDF-а от страницата на количката с включени изображения.' );
+	}
+	return $d;
 }
