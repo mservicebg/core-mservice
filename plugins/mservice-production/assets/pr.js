@@ -136,3 +136,37 @@
 	});
 	calc();
 })();
+
+// AI снимки: "И трите" = трите сцени една след друга (всяка е отделна заявка, за да не изтича времето на хостинга)
+(function () {
+  var all = document.querySelector('.pr-gen-all');
+  if (!all) { return; }
+  all.hidden = false;
+  var form = all.form, box = form.querySelector('.pr-gen-status');
+  var names = ['Студио', 'Живот (UGC)', 'Детайл / подарък'];
+  all.addEventListener('click', function () {
+    var ref = form.querySelector('input[name="ref_image"]');
+    if (!form.checkValidity()) { form.reportValidity(); return; }
+    var btns = form.querySelectorAll('button');
+    btns.forEach(function (b) { b.disabled = true; });
+    var okN = 0, i = 0;
+    box.textContent = '';
+    function line(t) { var d = document.createElement('div'); d.textContent = t; box.appendChild(d); return d; }
+    function next() {
+      if (i >= 3) {
+        line(okN + ' от 3 готови. Презареждане…');
+        setTimeout(function () { window.location.reload(); }, okN ? 800 : 4000);
+        return;
+      }
+      var n = ++i, row = line('Генерира се: ' + names[n - 1] + '… (до 2 мин.)');
+      var fd = new FormData(form);
+      fd.set('scene', String(n)); fd.set('pr_ajax', '1');
+      fetch(form.getAttribute('action'), { method: 'POST', body: fd, credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { if (j && j.ok) { okN++; row.textContent = '✓ ' + names[n - 1]; } else { row.textContent = '✗ ' + names[n - 1] + ': ' + ((j && j.msg) || 'грешка'); } })
+        .catch(function () { row.textContent = '✗ ' + names[n - 1] + ': връзката прекъсна (възможно е да е изтекло времето на хостинга)'; })
+        .then(next);
+    }
+    next();
+  });
+})();

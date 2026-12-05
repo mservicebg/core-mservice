@@ -17,6 +17,7 @@ function wp_nonce_field($a){echo '<input type="hidden" name="_wpnonce" value="n"
 function current_user_can($c){return true;} function is_user_logged_in(){return true;} function current_time($t){return '2026-12-03 12:00:00';}
 $OPT=[];function get_option($k,$d=null){global $OPT;return $OPT[$k]??$d;} function update_option($k,$v){global $OPT;$OPT[$k]=$v;return true;}
 function selected($a,$b,$e=true){return (string)$a===(string)$b?' selected':'';} function esc_textarea($s){return htmlspecialchars((string)$s,ENT_QUOTES);}
+$JSON=null;function wp_send_json($d){global $JSON,$redir;$JSON=$d;$redir='JSON';throw new RuntimeException('REDIRECT');}
 function wp_safe_redirect($u){global $redir;$redir=$u;throw new RuntimeException('REDIRECT');}
 // от Материали: чистите изчисления + имитация на достъпа до данни
 require '/home/claude/core-mservice/plugins/mservice-materials/inc/calc.php';
@@ -227,6 +228,34 @@ t('ai: material photo used as reference (one image[])',strpos($u,'pr_ok=saved')!
 $HTTPCALLS=[];$_POST=['pr'=>(string)$pid,'src_att'=>'999'];$u=call('pr_handle_gen_image');t('ai: foreign attachment id refused, no HTTP',strpos($u,'e_aiimg')!==false&&!$HTTPCALLS);
 $_FILES=['ref_image'=>$fl($tmpbad)];$_POST=['pr'=>(string)$pid,'src_att'=>'321'];$u=call('pr_handle_gen_image');t('ai: bad upload is not silently replaced by material photo',strpos($u,'e_aiimg')!==false&&!$HTTPCALLS);$_FILES=[];
 $_GET=['pr'=>(string)$pid];ob_start();pr_screen_images();$h=ob_get_clean();t('ai screen: material photo radio, upload optional',strpos($h,'name="src_att" value="321" checked')!==false&&strpos($h,'name="ref_image" accept="image/jpeg,image/png,image/webp">')!==false);
+
+// бранд стил и сцени
+$wpdb->t['products'][$pid]->brand='Euforia';$_FILES=['ref_image'=>$fl($tmp1)];
+$mk=function($scene,$extra='')use($pid,&$HTTPCALLS,&$fl,&$tmp1){$HTTPCALLS=[];$_FILES=['ref_image'=>$fl($tmp1)];$_POST=['pr'=>(string)$pid,'scene'=>(string)$scene,'extra'=>$extra];call('pr_handle_gen_image');return $HTTPCALLS?$HTTPCALLS[0][1]['body']:'';};
+$b1=$mk(1);t('brand: Euforia studio prompt (family/warm, product name)',strpos($b1,'Brand: Euforia')!==false&&strpos($b1,'family-oriented')!==false&&strpos($b1,'Scene: Studio shot')!==false&&strpos($b1,'Product: Химикалка.')!==false);
+$b2=$mk(2);t('brand: Euforia scene 2 is UGC family',strpos($b2,'user-generated-content')!==false&&strpos($b2,'family')!==false&&strpos($b2,'office desk')===false);
+$b3=$mk(3);t('brand: Euforia scene 3 is gift',strpos($b3,'personalised gift')!==false);
+$wpdb->t['products'][$pid]->brand='Brandero';$c1=$mk(1);$c2=$mk(2);$c3=$mk(3);
+t('brand: Brandero is corporate/tight, not family',strpos($c1,'Brand: Brandero')!==false&&strpos($c1,'corporate')!==false&&strpos($c1,'family-oriented')===false&&strpos($c2,'office desk')!==false&&strpos($c3,'close-up')!==false);
+$wpdb->t['products'][$pid]->brand='Друг';$d1=$mk(1);t('brand: unknown brand -> generic style',strpos($d1,'professional e-commerce look')!==false&&strpos($d1,'Euforia')===false);
+$wpdb->t['products'][$pid]->brand='';$d1=$mk(9);t('brand: no brand, scene clamped to 3 not crash',strpos($d1,'Scene: Detail shot')!==false);
+$d0=$mk(0);t('scene 0 clamps to 1',strpos($d0,'Scene: Studio shot')!==false);
+$d1=$mk(1,'blue ribbon');t('extra instruction appended',strpos($d1,'Additional instructions: blue ribbon')!==false);
+// запис на настройки по бранд + презаписване
+$_POST=['pr'=>(string)$pid,'ai_key'=>'','ai_model'=>'','ai_quality'=>'low','ai_size'=>'1024x1024','ai_style'=>['Euforia'=>['style'=>'My own euforia mood','scene'=>[1=>'S1 custom',2=>'',3=>'']],'Хакер'=>['style'=>'bad','scene'=>[1=>'x']],'__none'=>['style'=>'no brand mood','scene'=>[2=>'nb2']]]];
+call('pr_handle_save_ai');$st=get_option('pr_ai_styles');
+t('styles saved only for listed brands, __none = no brand',isset($st['Euforia'])&&!isset($st['Хакер'])&&$st['']['style']==='no brand mood'&&$st['Euforia']['style']==='My own euforia mood');
+$wpdb->t['products'][$pid]->brand='Euforia';$e1=$mk(1);$e2=$mk(2);t('override: custom style+scene used, empty scene falls back to default',strpos($e1,'My own euforia mood')!==false&&strpos($e1,'S1 custom')!==false&&strpos($e1,'family-oriented')===false&&strpos($e2,'cozy home moment')!==false);
+$_POST=['pr'=>(string)$pid,'ai_style'=>['Euforia'=>['style'=>'','scene'=>[1=>'',2=>'',3=>'']]]];call('pr_handle_save_ai');$e1=$mk(1);t('clearing fields resets to default',strpos($e1,'family-oriented')!==false);
+// AJAX (трите сцени подред)
+$_FILES=['ref_image'=>$fl($tmp1)];$_POST=['pr'=>(string)$pid,'scene'=>'2','pr_ajax'=>'1'];$n=count($wpdb->t['product_images']);$u=call('pr_handle_gen_image');
+t('ajax ok -> JSON ok, image added, no redirect page',$u==='JSON'&&$JSON['ok']===true&&$JSON['code']==='saved'&&count($wpdb->t['product_images'])===$n+1);
+$HTTP=function(){return ['code'=>400,'body'=>json_encode(['error'=>['message'=>'billing_hard_limit_reached']])];};$_FILES=['ref_image'=>$fl($tmp1)];$u=call('pr_handle_gen_image');
+t('ajax failure -> JSON with reason',$JSON['ok']===false&&$JSON['code']==='e_aifail'&&strpos($JSON['msg'],'billing_hard_limit_reached')!==false);
+$HTTP=function($u,$a){return ['code'=>200,'body'=>json_encode(['data'=>[['b64_json'=>base64_encode(file_get_contents(sys_get_temp_dir().'/__png'))]]])];};
+$_FILES=[];$_POST=['pr'=>(string)$pid,'pr_ajax'=>'1'];$u=call('pr_handle_gen_image');t('ajax without image -> JSON e_aiimg',$JSON['code']==='e_aiimg'&&$JSON['ok']===false);
+$_GET=['pr'=>(string)$pid];ob_start();pr_screen_images();$h=ob_get_clean();
+t('screen: 3 scene buttons + all button + status + brand styles editor',substr_count($h,'name="scene" value=')===3&&strpos($h,'pr-gen-all')!==false&&strpos($h,'pr-gen-status')!==false&&strpos($h,'name="ai_style[Euforia][style]"')!==false&&strpos($h,'name="ai_style[__none][style]"')!==false&&strpos($h,'name="ai_style[Brandero][scene][3]"')!==false);
 // екран
 ob_start();$_GET=['pr'=>(string)$pid];pr_screen_images();$h=ob_get_clean();
 t('ai screen: gallery, form multipart, settings, key not echoed',strpos($h,'class="pr-shot"')!==false&&strpos($h,'enctype="multipart/form-data"')!==false&&strpos($h,'name="ref_image"')!==false&&strpos($h,'sk-test-ABCD1234')===false&&strpos($h,'…1234')!==false&&strpos($h,'name="ai_model"')!==false);

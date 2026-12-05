@@ -62,12 +62,76 @@ function pr_ai_count_use() {
 
 function pr_ai_default_prompt( $has_design ) {
 	if ( $has_design ) {
-		return 'Create a realistic, high-quality e-commerce product photo. Image 1 is the blank product, image 2 is the artwork/design. '
+		return 'Create a realistic, high-quality product photo for an online shop. Image 1 is the blank product, image 2 is the artwork/design. '
 			. 'Apply the artwork onto the product exactly as it would physically appear (print or engraving), keeping the product\'s shape, colour, material and proportions unchanged '
-			. 'and the artwork\'s colours and proportions undistorted. Soft studio lighting, clean neutral light background, no extra text, no watermark.';
+			. 'and the artwork\'s colours and proportions undistorted.';
 	}
-	return 'Create a clean, professional e-commerce photo of the product in the image: keep the product itself completely unchanged, '
-		. 'soft studio lighting, neutral light background, no extra text, no watermark.';
+	return 'Create a realistic, high-quality product photo for an online shop of the product in the image. '
+		. 'Keep the product itself completely unchanged (shape, colour, material, any print or engraving).';
+}
+
+function pr_ai_scene_labels() {
+	return array( 1 => 'Студио', 2 => 'Живот (UGC)', 3 => 'Детайл / подарък' );
+}
+
+/** Подразбиращи се стил и 3 сцени за бранд (разпознава се по името). Английски – моделът го разбира най-добре. */
+function pr_ai_brand_defaults( $brand ) {
+	$b = mb_strtolower( (string) $brand );
+	if ( false !== strpos( $b, 'euforia' ) || false !== strpos( $b, 'еуфория' ) ) {
+		return array(
+			'style'  => 'Brand: Euforia, a gift shop for personalised gifts. Mood: warm, cozy, family-oriented and personal - gifts for loved ones, birthdays, anniversaries and family moments. Soft natural daylight, warm tones, natural textures (wood, linen, ribbon, kraft paper), gentle and emotional, handmade feel.',
+			'scenes' => array(
+				1 => 'Studio shot: the product centered on a soft warm cream background with a subtle wooden or linen surface, front-facing, gentle soft shadow.',
+				2 => 'Lifestyle, user-generated-content style (looks like a real customer\'s phone photo, natural and slightly candid): the product being given or enjoyed in a cozy home moment with family - hands of different ages, kitchen table or living room, warm light. No faces shown.',
+				3 => 'Gift scene: the product presented as a beautiful personalised gift with kraft or gift wrap, ribbon and a small blank tag, close and intimate framing.',
+			),
+		);
+	}
+	if ( false !== strpos( $b, 'brandero' ) || false !== strpos( $b, 'брандеро' ) ) {
+		return array(
+			'style'  => 'Brand: Brandero, corporate branded gifts. Mood: professional, corporate, tight and polished - a premium business gift. Clean composition, restrained palette (white, grey, navy), crisp lighting, minimal props, strong focus on the product and its branding.',
+			'scenes' => array(
+				1 => 'Studio shot: the product centered on a clean light-grey seamless background, crisp lighting, sharp edges, subtle reflection.',
+				2 => 'Lifestyle, user-generated-content style (looks like a real photo from a business client): the product on a tidy modern office desk next to a laptop and notebook, natural window light. No faces.',
+				3 => 'Detail shot: tight close-up on the printed or engraved branding of the product, shallow depth of field, premium corporate feel.',
+			),
+		);
+	}
+	return array(
+		'style'  => 'Clean, bright, professional e-commerce look with natural, true-to-life colours.',
+		'scenes' => array(
+			1 => 'Studio shot: the product centered on a clean light neutral background, soft studio lighting, gentle shadow.',
+			2 => 'Lifestyle, user-generated-content style (looks like a real customer\'s phone photo, natural and slightly candid): the product in everyday use in a realistic setting. No faces.',
+			3 => 'Detail shot: close-up of the product and its print or engraving, shallow depth of field.',
+		),
+	);
+}
+
+/** Стил и сцени за бранд: записаните настройки имат предимство; празно поле = подразбиращото се. */
+function pr_ai_brand_config( $brand ) {
+	$cfg = pr_ai_brand_defaults( $brand );
+	$all = get_option( 'pr_ai_styles', array() );
+	$o   = is_array( $all ) && isset( $all[ $brand ] ) && is_array( $all[ $brand ] ) ? $all[ $brand ] : array();
+	if ( ! empty( $o['style'] ) && is_string( $o['style'] ) ) {
+		$cfg['style'] = $o['style'];
+	}
+	for ( $n = 1; $n <= 3; $n++ ) {
+		if ( ! empty( $o['scenes'][ $n ] ) && is_string( $o['scenes'][ $n ] ) ) {
+			$cfg['scenes'][ $n ] = $o['scenes'][ $n ];
+		}
+	}
+	return $cfg;
+}
+
+function pr_ai_build_prompt( $product_name, $brand, $scene, $has_design, $extra ) {
+	$cfg = pr_ai_brand_config( $brand );
+	$scene = isset( $cfg['scenes'][ $scene ] ) ? (int) $scene : 1;
+	return pr_ai_default_prompt( $has_design )
+		. ' Product: ' . $product_name . '.'
+		. ' Style: ' . $cfg['style']
+		. ' Scene: ' . $cfg['scenes'][ $scene ]
+		. ' No watermark and no added text or logos other than those already on the product.'
+		. ( '' !== $extra ? ' Additional instructions: ' . mb_substr( $extra, 0, 600 ) : '' );
 }
 
 /** multipart/form-data: WordPress няма помощник за това. Връща [body, boundary]. */
@@ -208,19 +272,34 @@ function pr_delete_product_images( $product_id ) {
 	$wpdb->delete( pr_table( 'product_images' ), array( 'product_id' => (int) $product_id ), array( '%d' ) );
 }
 
+/** Край на заявка: при AJAX (трите сцени подред) се връща JSON, иначе пренасочване със съобщение. */
+function pr_ai_finish( $code, array $args = array(), $screen = 'images' ) {
+	if ( '1' === (string) pr_post( 'pr_ajax' ) ) {
+		$msgs = pr_messages();
+		$msg  = isset( $msgs[ $code ] ) ? $msgs[ $code ] : $code;
+		if ( 'e_aifail' === $code ) {
+			$why = get_transient( 'pr_ai_err_' . get_current_user_id() );
+			$msg .= $why ? ' ' . $why : '';
+		}
+		wp_send_json( array( 'ok' => 0 !== strpos( $code, 'e_' ), 'code' => $code, 'msg' => $msg ) );
+	}
+	pr_back( $screen, $code, $args );
+}
+
 function pr_handle_gen_image() {
 	global $wpdb;
 	$pid = (int) pr_post( 'pr', 0 );
 	pr_guard( 'pr_gen_image', 'images' );
 	$args = array( 'pr' => $pid );
-	if ( ! $pid || ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . pr_table( 'products' ) . ' WHERE id=%d', $pid ) ) ) {
-		pr_back( 'products', 'e_prod' );
+	$prod = $pid ? $wpdb->get_row( $wpdb->prepare( 'SELECT id, name, brand FROM ' . pr_table( 'products' ) . ' WHERE id=%d', $pid ) ) : null;
+	if ( ! $prod ) {
+		pr_ai_finish( 'e_prod', array(), 'products' );
 	}
 	if ( '' === pr_ai_key() ) {
-		pr_back( 'images', 'e_aikey', $args );
+		pr_ai_finish( 'e_aikey', $args );
 	}
 	if ( pr_ai_used_today() >= pr_ai_daily_limit() ) {
-		pr_back( 'images', 'e_ailimit', $args );
+		pr_ai_finish( 'e_ailimit', $args );
 	}
 	$ref = pr_ai_read_upload( 'ref_image', 'image[]' );
 	if ( null === $ref ) { // не е качена снимка -> снимката на вложения материал (само от този продукт)
@@ -230,35 +309,37 @@ function pr_handle_gen_image() {
 		$ref  = $path && is_readable( $path ) ? pr_ai_file_part( file_get_contents( $path ), 'ref_image', 'image[]' ) : false;
 	}
 	if ( ! $ref ) {
-		pr_back( 'images', 'e_aiimg', $args );
+		pr_ai_finish( 'e_aiimg', $args );
 	}
 	$design = pr_ai_read_upload( 'design_image', 'image[]' );
 	if ( false === $design ) {
-		pr_back( 'images', 'e_aidesign', $args );
+		pr_ai_finish( 'e_aidesign', $args );
 	}
 	$files  = $design ? array( $ref, $design ) : array( $ref );
 	$extra  = trim( sanitize_textarea_field( (string) pr_post( 'extra' ) ) );
-	$prompt = pr_ai_default_prompt( (bool) $design ) . ( '' !== $extra ? ' Additional instructions: ' . mb_substr( $extra, 0, 600 ) : '' );
+	$scene  = max( 1, min( 3, (int) pr_post( 'scene', 1 ) ) );
+	$prompt = pr_ai_build_prompt( (string) $prod->name, (string) $prod->brand, $scene, (bool) $design, $extra );
 
 	pr_ai_count_use(); // броим и неуспешните опити: заявката може да е таксувана
 	$res = pr_ai_request( $files, $prompt );
 	if ( ! $res['ok'] ) {
 		set_transient( 'pr_ai_err_' . get_current_user_id(), $res['err'], 300 );
-		pr_back( 'images', 'e_aifail', $args );
+		pr_ai_finish( 'e_aifail', $args );
 	}
 	$att = pr_ai_store( $res['bytes'], $pid );
 	if ( ! $att ) {
-		pr_back( 'images', 'e_aistore', $args );
+		pr_ai_finish( 'e_aistore', $args );
 	}
 	$has_main = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . pr_table( 'product_images' ) . ' WHERE product_id=%d AND is_main=1', $pid ) );
+	$labels   = pr_ai_scene_labels();
 	$wpdb->insert( pr_table( 'product_images' ), array(
 		'product_id'    => $pid,
 		'attachment_id' => $att,
 		'is_main'       => $has_main ? 0 : 1,
-		'prompt'        => mb_substr( $extra, 0, 600 ),
+		'prompt'        => mb_substr( $labels[ $scene ] . ( '' !== $extra ? ': ' . $extra : '' ), 0, 600 ),
 		'created_at'    => current_time( 'mysql' ),
 	) );
-	pr_back( 'images', 'saved', $args );
+	pr_ai_finish( 'saved', $args );
 }
 
 function pr_handle_main_image() {
@@ -297,6 +378,11 @@ function pr_handle_delete_image() {
 	pr_back( 'images', 'deleted', array( 'pr' => $pid ) );
 }
 
+/** Бранд ключове за стиловете: '' (без бранд) + брандовете от списъка. */
+function pr_ai_style_brands() {
+	return array_merge( array( '' ), pr_brands() );
+}
+
 function pr_handle_save_ai() {
 	pr_guard( 'pr_save_ai', 'images' );
 	$pid = (int) pr_post( 'pr', 0 );
@@ -310,6 +396,19 @@ function pr_handle_save_ai() {
 	update_option( 'pr_ai_model', mb_substr( trim( sanitize_text_field( (string) pr_post( 'ai_model' ) ) ), 0, 80 ), false );
 	update_option( 'pr_ai_quality', sanitize_key( (string) pr_post( 'ai_quality' ) ), false );
 	update_option( 'pr_ai_size', sanitize_text_field( (string) pr_post( 'ai_size' ) ), false );
+	$styles = array();
+	foreach ( pr_post_array( 'ai_style' ) as $bn => $v ) {
+		$bn = '__none' === (string) $bn ? '' : (string) $bn;
+		if ( ! is_array( $v ) || ( '' !== $bn && ! in_array( $bn, pr_ai_style_brands(), true ) ) ) {
+			continue;
+		}
+		$one = array( 'style' => mb_substr( trim( sanitize_textarea_field( (string) ( $v['style'] ?? '' ) ) ), 0, 700 ), 'scenes' => array() );
+		for ( $n = 1; $n <= 3; $n++ ) {
+			$one['scenes'][ $n ] = mb_substr( trim( sanitize_textarea_field( (string) ( $v['scene'][ $n ] ?? '' ) ) ), 0, 700 );
+		}
+		$styles[ $bn ] = $one;
+	}
+	update_option( 'pr_ai_styles', $styles, false );
 	pr_back( 'images', 'saved', $pid ? array( 'pr' => $pid ) : array() );
 }
 
@@ -373,7 +472,13 @@ function pr_screen_images() {
 	echo '<label>' . ( $srcs ? 'Или качете друга снимка на артикула' : 'Снимка на артикула (празния)' ) . '<input class="mfd-field" type="file" name="ref_image" accept="image/jpeg,image/png,image/webp"' . ( $srcs ? '' : ' required' ) . '></label>';
 	echo '<label>Дизайн / лого (по избор)<input class="mfd-field" type="file" name="design_image" accept="image/jpeg,image/png,image/webp"></label>';
 	echo '<label class="mm-wide">Допълнителни указания (по избор, по-добре на английски)<textarea class="mfd-field" name="extra" rows="2" maxlength="600" placeholder="напр. on a wooden table, warm light"></textarea></label></div>';
-	echo '<button class="mfd-btn" type="submit" onclick="this.disabled=true;this.textContent=\'Генерира се…\';this.form.submit();">Генерирай</button></form>';
+	$bname = '' !== (string) $p->brand ? (string) $p->brand : 'без бранд';
+	echo '<p class="mm-hint">Стил по бранд: <strong>' . esc_html( $bname ) . '</strong> – фонът, настроението и сцените се взимат автоматично (променят се в „Настройки на AI“). Всяка сцена е отделно генериране и се таксува отделно.</p>';
+	echo '<div class="pr-scenes">';
+	foreach ( pr_ai_scene_labels() as $n => $lb ) {
+		echo '<button class="mfd-btn mm-alt pr-gen-one" type="submit" name="scene" value="' . (int) $n . '">' . esc_html( $lb ) . '</button>';
+	}
+	echo '<button class="mfd-btn pr-gen-all" type="button" hidden>И трите (по ред)</button></div><div class="pr-gen-status" aria-live="polite"></div></form>';
 
 	$st = pr_ai_settings();
 	$kc = defined( 'PR_OPENAI_KEY' ) && '' !== (string) PR_OPENAI_KEY;
@@ -392,6 +497,19 @@ function pr_screen_images() {
 		echo '<option value="' . esc_attr( $k ) . '"' . selected( $st['size'], $k, false ) . '>' . esc_html( $l ) . '</option>';
 	}
 	echo '</select></label></div>';
+	echo '<h3 class="mm-h2">Стил по бранд</h3><p class="mm-hint">Празно поле = подразбиращият се текст. Пишете на английски за най-добър резултат. „Стил“ е общото настроение и фон, а сцените са трите вида снимка.</p>';
+	foreach ( pr_ai_style_brands() as $bn ) {
+		$cfg = pr_ai_brand_config( $bn );
+		$all = get_option( 'pr_ai_styles', array() );
+		$o   = is_array( $all ) && isset( $all[ $bn ] ) && is_array( $all[ $bn ] ) ? $all[ $bn ] : array();
+		$fk = '' === $bn ? '__none' : $bn;
+		echo '<fieldset class="pr-style"><legend>' . esc_html( '' === $bn ? 'Без бранд' : $bn ) . '</legend>';
+		echo '<label>Стил<textarea class="mfd-field" rows="3" maxlength="700" name="ai_style[' . esc_attr( $fk ) . '][style]" placeholder="' . esc_attr( pr_ai_brand_defaults( $bn )['style'] ) . '">' . esc_textarea( (string) ( $o['style'] ?? '' ) ) . '</textarea></label>';
+		foreach ( pr_ai_scene_labels() as $n => $lb ) {
+			echo '<label>' . esc_html( $lb ) . '<textarea class="mfd-field" rows="2" maxlength="700" name="ai_style[' . esc_attr( $fk ) . '][scene][' . (int) $n . ']" placeholder="' . esc_attr( pr_ai_brand_defaults( $bn )['scenes'][ $n ] ) . '">' . esc_textarea( (string) ( $o['scenes'][ $n ] ?? '' ) ) . '</textarea></label>';
+		}
+		echo '</fieldset>';
+	}
 	if ( ! $kc && '' !== $ks ) {
 		echo '<label class="mm-chk"><input type="checkbox" name="clear_key" value="1"> Изтрий записания ключ</label> ';
 	}
