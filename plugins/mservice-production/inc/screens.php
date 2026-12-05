@@ -51,6 +51,34 @@ function pr_sku_datalist() {
 	return $h . '</datalist>';
 }
 
+/**
+ * Единични цени за живото изчисление на формата: sku:… / pers:id / prod:id => [цена, мерна единица, без цена (1/0)].
+ * Материалите минават през един общ списък (без заявка на ред). Само за четене; нищо не записва.
+ */
+function pr_cost_map( $exclude_product = 0 ) {
+	global $wpdb;
+	$map = array();
+	if ( pr_ready() ) {
+		foreach ( mm_get_variant_rows( array(), 3000 ) as $v ) {
+			$c = (float) mm_variant_unit_cost( $v );
+			$map[ 'sku:' . mb_strtoupper( (string) $v->sku ) ] = array( $c, (string) $v->base_unit, $c > 0 ? 0 : 1 );
+		}
+	}
+	foreach ( (array) $wpdb->get_results( 'SELECT id FROM ' . pr_table( 'pers' ) ) as $pe ) {
+		$c                         = pr_pers_cost( $pe->id );
+		$map[ 'pers:' . (int) $pe->id ] = array( (float) $c[0], 'бр', ( $c[1] > 0 || $c[0] <= 0 ) ? 1 : 0 );
+	}
+	foreach ( (array) $wpdb->get_results( 'SELECT id FROM ' . pr_table( 'products' ) ) as $pp ) {
+		if ( (int) $pp->id === (int) $exclude_product || pr_product_contains( $pp->id, (int) $exclude_product ) ) {
+			continue; // не се предлага продукт, който би направил цикъл
+		}
+		$bd                        = pr_product_breakdown( $pp->id );
+		$c                         = pr_ceil( $bd[1] );
+		$map[ 'prod:' . (int) $pp->id ] = array( $c, 'бр', ( $bd[2] > 0 || $c <= 0 ) ? 1 : 0 );
+	}
+	return $map;
+}
+
 /** Списък за избор: материали по SKU, персонализации и продукти (без самия продукт). */
 function pr_ref_datalist( $exclude_product = 0 ) {
 	global $wpdb;
@@ -125,9 +153,9 @@ function pr_screen_product() {
 			foreach ( $bd[0] as $r ) {
 				$l = $r['line'];
 				echo '<tr><td>' . esc_html( $r['name'] ) . ( 'pers' === $r['kind'] ? ' <span class="mfd-badge">персонализация</span>' : ( 'product' === $r['kind'] ? ' <span class="mfd-badge">готов продукт</span>' : ( '' !== $r['sku'] ? ' <span class="mfd-badge">' . esc_html( $r['sku'] ) . '</span>' : '' ) ) ) . ( $r['bad'] ? ' <span class="mfd-badge">няма цена</span>' : '' ) . '</td>';
-				echo '<td class="num"><input class="mfd-field pr-qty" name="qty[' . (int) $l->id . ']" value="' . esc_attr( pr_qty_fmt( $l->qty ) ) . '" inputmode="decimal"> ' . esc_html( $r['unit'] ) . '</td>';
+				echo '<td class="num"><input class="mfd-field pr-qty" data-cost="' . esc_attr( (string) $r['unit_cost'] ) . '" data-bad="' . ( $r['bad'] ? '1' : '0' ) . '" name="qty[' . (int) $l->id . ']" value="' . esc_attr( pr_qty_fmt( $l->qty ) ) . '" inputmode="decimal"> ' . esc_html( $r['unit'] ) . '</td>';
 				echo '<td class="num">' . esc_html( pr_cost_fmt( $r['unit_cost'] ) ) . '</td><td class="num">' . esc_html( pr_cost_fmt( $r['total'] ) ) . '</td>';
-				echo '<td><input type="checkbox" name="del[' . (int) $l->id . ']" value="1" aria-label="Махни реда"></td></tr>';
+				echo '<td><input type="checkbox" name="del[' . (int) $l->id . ']" value="1" data-line="' . (int) $l->id . '" aria-label="Махни реда"></td></tr>';
 			}
 			echo '</tbody></table>';
 		} else {
@@ -143,7 +171,12 @@ function pr_screen_product() {
 	}
 	echo '</div>';
 
-	echo '<h2 class="mm-h2">Цена</h2><div class="mm-grid">';
+	echo '<script type="application/json" id="pr-costs">' . wp_json_encode( pr_cost_map( $id ) ) . '</script>';
+	echo '<h2 class="mm-h2">Цена</h2>';
+	echo '<div class="pr-live" id="pr-live"><label>Себестойност (изчислена от състава)<input class="mfd-field" id="pr-live-cost" readonly value="0,00 €"></label>';
+	echo '<label>Препоръчана цена<input class="mfd-field" id="pr-live-sug" readonly value="0,00 €"></label>';
+	echo '<button type="button" class="mfd-btn mm-alt" id="pr-use-sug">Постави като крайна цена</button><p class="mm-hint" id="pr-live-note"></p></div>';
+	echo '<div class="mm-grid">';
 	$markup = $p ? (float) $p->markup_pct : 0.0;
 	echo '<label>Надценка (%)<input class="mfd-field" name="markup" value="' . esc_attr( pr_qty_fmt( $markup ) ) . '" inputmode="decimal"></label>';
 	echo '<label>Крайна цена за клиента (€)<input class="mfd-field" name="final" value="' . esc_attr( $p && null !== $p->final_price ? pr_qty_fmt( $p->final_price ) : '' ) . '" inputmode="decimal"></label>';

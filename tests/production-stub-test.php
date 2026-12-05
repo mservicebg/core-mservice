@@ -1,4 +1,5 @@
 <?php
+function wp_json_encode($d,$f=0){return json_encode($d,$f|JSON_UNESCAPED_UNICODE);}
 // Тест на Продукция с памет вместо MySQL и с имитация на функциите от Материали. НЕ проверява истински SQL.
 define('ABSPATH','/x/'); define('MB_IN_BYTES',1048576);
 $_GET=[];$_POST=[];
@@ -31,6 +32,7 @@ class MemDB{public $prefix='wp_';public $insert_id=0;public $t=['pers'=>[],'pers
  function f($n,$fn){return array_values(array_filter($this->t[$n],$fn));}
  function get_results($q){
   if(preg_match('/FROM wp_pr_(\w+) WHERE (pers_id|product_id)=(\d+)/',$q,$m))return $this->f($m[1],function($r)use($m){return $r->{$m[2]}==$m[3];});
+  if(preg_match('/SELECT id FROM wp_pr_(products|pers)$/',trim($q),$m))return array_values($this->t[$m[1]]);
   if(preg_match('/FROM wp_pr_(products|pers) ORDER BY name/',$q,$m)){$r=array_values($this->t[$m[1]]);usort($r,function($a,$b){return strcmp($a->name,$b->name);});return $r;}
   return [];}
  function get_row($q){if(preg_match('/FROM wp_pr_(products|pers) WHERE id=(\d+)/',$q,$m))return $this->t[$m[1]][$m[2]]??null;return null;}
@@ -103,4 +105,16 @@ ob_start();$_GET=['pr'=>'3'];pr_screen_product();$h=ob_get_clean(); t('kit scree
 ob_start();$_GET=[];pr_screen_products();$h=ob_get_clean(); t('list shows kit badge',strpos($h,'комплект')!==false);
 $wpdb->insert(pr_table('product_lines'),['product_id'=>1,'kind'=>'product','ref_id'=>3,'qty'=>'1']); $bd=pr_product_breakdown(3); t('corrupt cycle terminates and flags',$bd[2]>=1);
 $m=pr_register_module([]); t('module',$m[0]['slug']==='production'&&count($m[0]['screens'])===4);
+
+// --- жива себестойност във формата
+ob_start();$_GET=['pr'=>'1'];pr_screen_product();$h=ob_get_clean();
+t('live cost box + readonly field',strpos($h,'id="pr-live-cost"')!==false&&strpos($h,'readonly')!==false&&strpos($h,'id="pr-use-sug"')!==false);
+preg_match('#<script type="application/json" id="pr-costs">(.*?)</script>#s',$h,$mm);$cm=json_decode($mm[1]??'',true);
+$wpdb->t['pers'][9]=(object)['id'=>9,'name'=>'Празна персонализация'];ob_start();$_GET=['pr'=>'1'];pr_screen_product();$h=ob_get_clean();preg_match('#id="pr-costs">(.*?)</script>#s',$h,$mm);$cm=json_decode($mm[1]??'',true);
+t('cost map: sku, pers (flagged without lines), product keys',is_array($cm)&&isset($cm['sku:MP-BLOP-013-БЯЛ'])&&near($cm['sku:MP-BLOP-013-БЯЛ'][0],0.51)&&$cm['sku:БЕЗ-ЦЕНА'][2]===1&&$cm['sku:КУТ-0001'][2]===0&&isset($cm['pers:9'])&&$cm['pers:9'][2]===1&&isset($cm['prod:2'])&&near($cm['prod:2'][0],0.85));
+t('cost map: line inputs carry data-cost',strpos($h,'data-cost="0.51"')!==false&&preg_match('/name="del\[\d+\]" value="1" data-line="\d+"/',$h)===1);
+ob_start();$_GET=['pr'=>'0'];pr_screen_product();$h=ob_get_clean(); t('new product: live box and 5 add rows',strpos($h,'id="pr-live-cost"')!==false&&strpos($h,'add_ref[4]')!==false&&strpos($h,'id="pr-costs"')!==false);
+file_put_contents('/tmp/pr-new.html',$h);
+// продукт не предлага себе си и продукти, които го съдържат (цикъл)
+ob_start();$_GET=['pr'=>'1'];pr_screen_product();$h1=ob_get_clean();preg_match('#id="pr-costs">(.*?)</script>#s',$h1,$m1);$c1=json_decode($m1[1],true);t('cost map: no self product',!isset($c1['prod:1']));
 echo "ok=$ok bad=$bad\n";

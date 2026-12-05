@@ -65,3 +65,60 @@
 	});
 })();
 
+// Жива себестойност във формата на продукта: от вече записаните редове и от новите, преди запис.
+(function () {
+	var box = document.getElementById('pr-live');
+	var data = document.getElementById('pr-costs');
+	if (!box || !data) { return; }
+	var costs = {};
+	try { costs = JSON.parse(data.textContent || '{}'); } catch (e) { costs = {}; }
+	var form = box.closest('form');
+	if (!form) { return; }
+	function num(v) { v = String(v || '').replace(/\s/g, '').replace(',', '.'); var n = parseFloat(v); return isFinite(n) ? n : 0; }
+	function ceilCents(v) { return Math.ceil(+(v * 100).toFixed(6)) / 100; }
+	function money(v) { return v.toFixed(2).replace('.', ',') + ' €'; }
+	function lookup(raw) {
+		raw = String(raw || '').trim();
+		if (!raw) { return null; }
+		var m = raw.match(/^П#(\d+)/);
+		if (m) { return costs['pers:' + m[1]] || false; }
+		m = raw.match(/^Продукт#(\d+)/);
+		if (m) { return costs['prod:' + m[1]] || false; }
+		return costs['sku:' + raw.toUpperCase()] || false;
+	}
+	function calc() {
+		var sum = 0, bad = 0, unknown = [];
+		form.querySelectorAll('input[name^="qty["]').forEach(function (q) {
+			var id = (q.name.match(/\[(\d+)\]/) || [])[1];
+			var del = form.querySelector('input[name="del[' + id + ']"]');
+			if (del && del.checked) { return; }
+			sum += num(q.value) * parseFloat(q.getAttribute('data-cost') || '0');
+			if (q.getAttribute('data-bad') === '1') { bad++; }
+		});
+		form.querySelectorAll('input[name^="add_ref["]').forEach(function (r) {
+			var i = (r.name.match(/\[(\d+)\]/) || [])[1];
+			var qv = form.querySelector('input[name="add_qty[' + i + ']"]');
+			var hit = lookup(r.value);
+			if (hit === null) { return; }
+			if (hit === false) { unknown.push(r.value.trim()); return; }
+			sum += num(qv ? qv.value : 0) * hit[0];
+			if (hit[2]) { bad++; }
+		});
+		var cost = ceilCents(sum);
+		var mk = Math.max(0, num((form.querySelector('input[name="markup"]') || {}).value));
+		document.getElementById('pr-live-cost').value = money(cost);
+		document.getElementById('pr-live-sug').value = money(ceilCents(cost * (1 + mk / 100)));
+		var note = [];
+		if (bad) { note.push('Непълна: ' + bad + ' ' + (bad === 1 ? 'ред е без цена' : 'реда са без цена') + ' (смятат се като 0).'); }
+		if (unknown.length) { note.push('Не е намерено в списъка: ' + unknown.join(', ') + ' (не се брои).'); }
+		document.getElementById('pr-live-note').textContent = note.join(' ');
+		box.setAttribute('data-sug', ceilCents(cost * (1 + mk / 100)).toFixed(2));
+	}
+	form.addEventListener('input', calc);
+	form.addEventListener('change', calc);
+	document.getElementById('pr-use-sug').addEventListener('click', function () {
+		var f = form.querySelector('input[name="final"]');
+		if (f) { f.value = (box.getAttribute('data-sug') || '0').replace('.', ','); }
+	});
+	calc();
+})();
