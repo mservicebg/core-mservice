@@ -79,16 +79,42 @@ function mm_screen_services() {
 	mm_render_list( 'service' );
 }
 
+function mm_screen_clothing() {
+	mm_render_list( 'clothing' );
+}
+
 function mm_render_list( $kind ) {
 	mm_notice();
 	$svc_list = 'service' === $kind;
+	$cloth    = 'clothing' === $kind;
 	$f = array( 'q' => mm_get( 'q' ), 'cat' => (int) mm_get( 'cat', 0 ), 'sup' => (int) mm_get( 'sup', 0 ), 'low' => mm_get( 'low' ) && ! $svc_list ? 1 : 0 );
-	$rows = mm_get_variant_rows( array_merge( $f, array( 'kind' => $kind ) ) );
+	$pg   = max( 1, (int) mm_get( 'pg', 1 ) );
+	$per  = 100;
+	$qf   = array_merge( $f, array( 'kind' => $cloth ? 'stock' : $kind ) );
+	if ( $cloth ) { // „Облекло“ е с постраничен изглед: артикулите са много
+		$qf['only_separate'] = 1;
+		$qf['offset']        = ( $pg - 1 ) * $per;
+		$rows                = mm_get_variant_rows( $qf, $per + 1 );
+		$more                = count( $rows ) > $per;
+		$rows                = array_slice( $rows, 0, $per );
+	} else {
+		if ( 'stock' === $kind && ! $f['cat'] ) {
+			$qf['hide_separate'] = 1; // отделните категории не са в общия списък
+		}
+		$rows = mm_get_variant_rows( $qf );
+	}
 	$admin = current_user_can( 'manage_options' );
 
-	echo '<form method="get" class="mm-filter" action="' . esc_url( mm_url( $svc_list ? 'services' : 'list' ) ) . '">';
+	echo '<form method="get" class="mm-filter" action="' . esc_url( mm_url( $svc_list ? 'services' : ( $cloth ? 'clothing' : 'list' ) ) ) . '">';
 	echo '<input class="mfd-field" type="search" name="q" placeholder="Име, SKU или код на доставчика" value="' . esc_attr( $f['q'] ) . '">';
-	echo mm_select( 'cat', mm_options( mm_get_categories() ), $f['cat'], 'Всички категории' );
+	$cat_list = mm_get_categories();
+	if ( $cloth ) {
+		$sepids   = mm_separate_cat_ids();
+		$cat_list = array_values( array_filter( $cat_list, function ( $c ) use ( $sepids ) {
+			return in_array( (int) $c->id, $sepids, true );
+		} ) );
+	}
+	echo mm_select( 'cat', mm_options( $cat_list ), $f['cat'], 'Всички категории' );
 	echo mm_select( 'sup', mm_options( mm_get_suppliers() ), $f['sup'], 'Всички доставчици' );
 	if ( ! $svc_list ) {
 		echo '<label class="mm-check"><input type="checkbox" name="low" value="1"' . checked( 1, $f['low'], false ) . '> Под минимума</label>';
@@ -99,7 +125,21 @@ function mm_render_list( $kind ) {
 	}
 	echo '</form>';
 
+	if ( 'stock' === $kind && ! $f['cat'] ) {
+		$hid = mm_count_separate_variants();
+		if ( $hid ) {
+			echo '<p class="mm-hint">Скрити от този списък: ' . (int) $hid . ' варианта от отделни категории (напр. Облекло). <a href="' . esc_url( mm_url( 'clothing' ) ) . '">Покажи →</a></p>';
+		}
+	}
+	if ( $cloth && current_user_can( 'manage_options' ) ) {
+		mm_clothing_tools();
+	}
+
 	if ( ! $rows ) {
+		if ( $cloth ) {
+			echo '<div class="mfd-empty"><p>' . ( array_filter( $f ) ? 'Няма облекло по този филтър.' : 'Още няма отделни категории. В „Категории“ създайте (или отворете) категория, напр. „Облекло“, и отметнете „Отделно от общия списък“. След това я изберете при импорт или преместете материалите на доставчик по-горе.' ) . '</p></div>';
+			return;
+		}
 		echo '<div class="mfd-empty"><p>' . ( $svc_list ? 'Няма печатни услуги' : 'Няма материали' ) . ( array_filter( $f ) ? ' по този филтър.' : '.' ) . '</p>';
 		if ( $admin && ! $svc_list && ! array_filter( $f ) ) {
 			echo '<p>Започни с категории и доставчици, после добави материал. Или виж как изглежда с примерни данни:</p>';
@@ -158,6 +198,10 @@ function mm_render_list( $kind ) {
 		echo '</td></tr>';
 	}
 	echo '</tbody></table>';
+	if ( $cloth && ( $pg > 1 || $more ) ) {
+		$base = array_filter( array( 'q' => $f['q'], 'cat' => $f['cat'], 'sup' => $f['sup'], 'low' => $f['low'] ) );
+		echo '<p class="mm-act">' . ( $pg > 1 ? '<a class="mfd-btn mm-alt" href="' . esc_url( mm_url( 'clothing', $base + array( 'pg' => $pg - 1 ) ) ) . '">← Предишна</a> ' : '' ) . 'Страница ' . (int) $pg . ( $more ? ' <a class="mfd-btn mm-alt" href="' . esc_url( mm_url( 'clothing', $base + array( 'pg' => $pg + 1 ) ) ) . '">Следваща →</a>' : '' ) . '</p>';
+	}
 }
 
 /* ---------------------------------------------------------------- */
@@ -400,6 +444,26 @@ function mm_screen_categories() {
 	}
 }
 
+/** Инструмент в „Облекло“: премества всички материали на доставчик в отделна категория (кодовете не се променят). */
+function mm_clothing_tools() {
+	$sepids = mm_separate_cat_ids();
+	$cats   = array();
+	foreach ( mm_get_categories() as $c ) {
+		if ( in_array( (int) $c->id, $sepids, true ) ) {
+			$cats[ $c->id ] = $c->name;
+		}
+	}
+	if ( ! $cats ) {
+		return;
+	}
+	echo '<details class="mfd-details"><summary>Премести материалите на доставчик тук</summary>';
+	mm_form_open( 'mm_move_supplier_cat' );
+	echo '<div class="mm-grid"><label>Доставчик' . mm_select( 'supplier_id', mm_options( mm_get_suppliers() ), 0, '— изберете —' ) . '</label>';
+	echo '<label>Категория' . mm_select( 'category_id', $cats, 0, '— изберете —' ) . '</label></div>';
+	echo '<label class="mm-check"><input type="checkbox" name="confirm" value="1"> Потвърждавам: всички складови материали на този доставчик отиват в избраната категория</label> <button class="mfd-btn" type="submit">Премести</button></form>';
+	echo '<p class="mm-hint">Само категорията се сменя. Кодовете (SKU), наличностите и цените не се променят. Върнете ги обратно от формата на материала или с този инструмент към друга категория.</p></details>';
+}
+
 function mm_delete_form( $action, $id ) {
 	mm_form_open( $action );
 	echo '<input type="hidden" name="id" value="' . (int) $id . '"><label class="mm-check"><input type="checkbox" name="confirm" value="1"> Потвърждавам изтриването</label> <button class="mfd-btn mm-danger" type="submit">Изтрий</button></form>';
@@ -417,6 +481,7 @@ function mm_category_form( $c, array $tops ) {
 	}
 	unset( $tops[ $c ? $c->id : 0 ] );
 	echo '<label>Родителска категория' . mm_select( 'parent_id', $tops, $c ? $c->parent_id : 0, '(основна)' ) . '</label>';
+	echo '<label class="mm-check"><input type="checkbox" name="separate" value="1"' . checked( 1, $c ? (int) $c->separate : 0, false ) . '> Отделно от общия списък (виждат се само в своето меню, напр. „Облекло“)</label>';
 	if ( $c ) {
 		echo '<label>Състояние' . mm_select( 'active', array( '1' => 'Активна', '0' => 'Неактивна' ), (string) (int) $c->active ) . '</label>';
 	}

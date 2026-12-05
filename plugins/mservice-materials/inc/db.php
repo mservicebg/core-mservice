@@ -38,6 +38,7 @@ function mm_install() {
   name varchar(190) NOT NULL,
   code varchar(12) NOT NULL,
   next_seq int(10) unsigned NOT NULL DEFAULT 1,
+  separate tinyint(1) NOT NULL DEFAULT 0,
   active tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY  (id),
   UNIQUE KEY code (code)
@@ -132,6 +133,28 @@ function mm_get_categories( $only_active = true ) {
 	return (array) $wpdb->get_results( "SELECT * FROM $t" . ( $only_active ? ' WHERE active=1' : '' ) . ' ORDER BY name' );
 }
 
+/** Категории с отделно меню (напр. „Облекло“) + подкатегориите им. Материалите им не са в общия списък. */
+function mm_separate_cat_ids() {
+	global $wpdb;
+	$t   = mm_table( 'categories' );
+	$top = array_map( 'intval', (array) $wpdb->get_col( "SELECT id FROM $t WHERE separate=1" ) );
+	if ( ! $top ) {
+		return array();
+	}
+	$kids = array_map( 'intval', (array) $wpdb->get_col( "SELECT id FROM $t WHERE parent_id IN (" . implode( ',', $top ) . ')' ) );
+	return array_values( array_unique( array_merge( $top, $kids ) ) );
+}
+
+/** Колко активни варианта са скрити от общия списък (за връзката „Облекло“). */
+function mm_count_separate_variants() {
+	global $wpdb;
+	$ids = mm_separate_cat_ids();
+	if ( ! $ids ) {
+		return 0;
+	}
+	return (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . mm_table( 'variants' ) . ' v JOIN ' . mm_table( 'materials' ) . " m ON m.id=v.material_id WHERE m.active=1 AND v.active=1 AND m.kind='stock' AND m.category_id IN (" . implode( ',', $ids ) . ')' );
+}
+
 function mm_get_material( $id ) {
 	global $wpdb;
 	$t = mm_table( 'materials' );
@@ -174,6 +197,14 @@ function mm_get_variant_rows( array $filters = array(), $limit = 500 ) {
 		$where[] = 'm.kind=%s';
 		$args[]  = $filters['kind'];
 	}
+	if ( ! empty( $filters['only_separate'] ) || ! empty( $filters['hide_separate'] ) ) {
+		$sep = mm_separate_cat_ids();
+		if ( ! empty( $filters['only_separate'] ) ) {
+			$where[] = $sep ? 'm.category_id IN (' . implode( ',', $sep ) . ')' : '1=0';
+		} elseif ( $sep ) {
+			$where[] = 'm.category_id NOT IN (' . implode( ',', $sep ) . ')';
+		}
+	}
 	if ( ! empty( $filters['id'] ) ) {
 		$where[] = 'v.id=%d';
 		$args[]  = (int) $filters['id'];
@@ -183,7 +214,7 @@ function mm_get_variant_rows( array $filters = array(), $limit = 500 ) {
 	  FROM $v v JOIN $m m ON m.id=v.material_id
 	  LEFT JOIN $c c ON c.id=m.category_id
 	  LEFT JOIN $s s ON s.id=m.supplier_id
-	  WHERE " . implode( ' AND ', $where ) . ' ORDER BY m.name, v.label LIMIT ' . (int) $limit;
+	  WHERE " . implode( ' AND ', $where ) . ' ORDER BY m.name, v.label LIMIT ' . (int) $limit . ( ! empty( $filters['offset'] ) ? ' OFFSET ' . (int) $filters['offset'] : '' );
 	return (array) ( $args ? $wpdb->get_results( $wpdb->prepare( $sql, $args ) ) : $wpdb->get_results( $sql ) );
 }
 

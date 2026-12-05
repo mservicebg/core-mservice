@@ -16,7 +16,7 @@ function mysql2date($f,$d){return $d;} function wp_date($f){return '03.12.2026';
 class WP_Error{public $m;public $c;function __construct($c='',$m=''){$this->c=$c;$this->m=$m;}function get_error_message(){return $this->m;}function get_error_code(){return $this->c;}} function is_wp_error($x){return $x instanceof WP_Error;}
 class FakeDB{public $prefix='wp_';public $users='wp_users';public $rows=[];public $log=[];public $insert_id=0;
  function esc_like($s){return addcslashes($s,'_%\\');} function prepare($q,...$a){ if(count($a)==1&&is_array($a[0]))$a=$a[0]; $i=0; return preg_replace_callback('/%[sdfF]/',function($m)use(&$i,$a){$v=$a[$i++]??''; return $m[0]=='%d'?(int)$v:"'".addslashes($v)."'";},$q);}
- function get_results($q){$this->log[]=$q; return $this->rows;} function get_var($q){$this->log[]=$q;return 0;} public $row=null; function get_row($q){$this->log[]=$q;return $this->row;} function get_col($q){return [];} function query($q){$this->log[]=$q;return 1;}}
+ function get_results($q){$this->log[]=$q; return $this->rows;} public $sep=[];public $kids=[];public $hidden=0;public $vars=[];function get_var($q){$this->log[]=$q;foreach($this->vars as $re=>$v)if(preg_match($re,$q))return $v;if(strpos($q,'COUNT(*)')!==false&&strpos($q,'category_id IN')!==false)return $this->hidden;return 0;} function insert($t,$d){$this->log[]=['insert',$t,$d];$this->insert_id++;return 1;} function update($t,$d,$w){$this->log[]=['update',$t,$d,$w];return 1;} public $row=null; function get_row($q){$this->log[]=$q;return $this->row;} function get_col($q){if(strpos($q,'WHERE separate=1')!==false)return $this->sep;if(strpos($q,'parent_id IN')!==false)return $this->kids;return [];} function query($q){$this->log[]=$q;return 1;}}
 $wpdb=new FakeDB;
 $dir='/home/claude/core-mservice/plugins/mservice-materials/';
 require $dir.'mservice-materials.php';
@@ -72,7 +72,7 @@ t('code basic', mm_unique_code('Химикали',[])==='ХИМ'); t('code taken
 t('code taken twice', mm_unique_code('Химикали',['ХИМ','ХИМИ'])==='ХИМИК'); t('code short name', mm_unique_code('Аб',['АБ'])==='АБ2');
 t('code empty name', mm_unique_code('!!!',[])==='КАТ'); t('code latin', mm_unique_code('Cups',[])==='CUP');
 // регистрация
-$m=mm_register_module([]); t('module reg', $m[0]['slug']==='materials' && count($m[0]['screens'])===12);
+$m=mm_register_module([]); t('module reg', $m[0]['slug']==='materials' && count($m[0]['screens'])===13);
 foreach($m[0]['screens'] as $s){ t('callable '.$s['slug'], is_callable($s['callback'])); }
 
 // екрани с празни и със запълнени данни
@@ -102,4 +102,35 @@ t('edit has delete form', strpos($o,'name="confirm"')!==false && strpos($o,'mm_d
 t('edit service sizes table', strpos($o,'Фиксирана цена')!==false && strpos($o,'name="variants[8][w]"')!==false && strpos($o,'1,19 €')!==false && strpos($o,'623,7 см²')!==false);
 $_GET=[]; $wpdb->row=null; $wpdb->rows=[];
 $o=render('mm_screen_edit'); t('edit needs cat+sup', strpos($o,'категория')!==false);
+// --- Облекло: отделна категория, скрита от общия списък
+$wpdb->log=[];$wpdb->sep=[7];$wpdb->kids=[8];$wpdb->hidden=5;$wpdb->rows=[$row];$_GET=[];
+$o=render('mm_screen_list');$sql=implode("\n",array_filter($wpdb->log,'is_string'));
+t('main list hides separate categories (+children)',strpos($sql,'m.category_id NOT IN (7,8)')!==false&&strpos($o,'Скрити от този списък: 5')!==false);
+$wpdb->log=[];$_GET=['cat'=>'7'];$o=render('mm_screen_list');$sql=implode("\n",$wpdb->log);
+t('explicit category filter shows it (no hiding)',strpos($sql,'NOT IN')===false&&strpos($sql,'m.category_id=7')!==false&&strpos($o,'Скрити от този списък')===false);
+$wpdb->log=[];$_GET=['q'=>'x'];$wpdb->rows=[$row];$o=render('mm_screen_services');$sql=implode("\n",$wpdb->log);t('services list not affected',strpos($sql,'NOT IN')===false&&strpos($sql,'IN (7')===false);
+$wpdb->log=[];$_GET=[];$o=render('mm_screen_clothing');$sql=implode("\n",array_filter($wpdb->log,'is_string'));
+t('clothing screen: only separate cats, stock, page of 100(+1)',strpos($sql,'m.category_id IN (7,8)')!==false&&strpos($sql,"m.kind='stock'")!==false);
+t('clothing screen: limit 101, no offset on page 1',strpos($sql,'LIMIT 101')!==false&&strpos($sql,'OFFSET')===false);
+$wpdb->log=[];$_GET=['pg'=>'3'];$many=[];for($i=0;$i<101;$i++)$many[]=$row;$wpdb->rows=$many;$o=render('mm_screen_clothing');$sql=implode("\n",array_filter($wpdb->log,'is_string'));
+t('clothing page 3: offset 200, next + prev links, only 100 rows',strpos($sql,'OFFSET 200')!==false&&strpos($o,'Следваща')!==false&&strpos($o,'Предишна')!==false&&substr_count($o,'<tr')===101);
+$wpdb->sep=[];$wpdb->kids=[];$wpdb->rows=[];$_GET=[];$o=render('mm_screen_clothing');t('clothing screen without separate category explains how',strpos($o,'Отделно от общия списък')!==false&&strpos($o,'<table')===false);
+$wpdb->sep=[7];$wpdb->rows=[(object)['id'=>7,'name'=>'Облекло','parent_id'=>0,'code'=>'OBL','active'=>1,'separate'=>1]];$o=render('mm_clothing_tools');t('clothing tools shown for admin when category exists',strpos($o,'name="supplier_id"')!==false&&strpos($o,'mm_move_supplier_cat')!==false);
+$wpdb->sep=[];$o=render('mm_screen_categories');t('category form has separate checkbox',strpos($o,'name="separate"')!==false);
+// хендлъри в отделен процес (завършват с exit)
+$head=implode("\n",array_slice(file(__FILE__),1,18));
+$run=function($body)use($head,$dir){$f=tempnam(sys_get_temp_dir(),'mh');file_put_contents($f,"<?php\n".$head."\n\$wpdb=new FakeDB;\nrequire '".$dir."mservice-materials.php';\nfunction check_admin_referer(\$a){} function wp_safe_redirect(\$u){echo 'REDIR '.\$u.\"\\n\";} function mm_dbg(){global \$wpdb;foreach(\$wpdb->log as \$l)if(is_array(\$l))echo json_encode(\$l,JSON_UNESCAPED_UNICODE).\"\\n\";else echo \$l.\"\\n\";}\nregister_shutdown_function('mm_dbg');\n".$body);$o=shell_exec('php '.escapeshellarg($f).' 2>&1');unlink($f);return $o;};
+$o=$run("\$wpdb->sep=[7];\$wpdb->vars=['/FROM wp_mm_suppliers WHERE id=3/'=>3];\$_POST=['supplier_id'=>'3','category_id'=>'7','confirm'=>'1'];mm_handle_move_supplier_cat();");
+t('move supplier -> separate category (UPDATE by supplier, stock only)',strpos($o,'cat_moved')!==false&&strpos($o,"UPDATE wp_mm_materials SET category_id=7 WHERE supplier_id=3 AND kind='stock'")!==false);
+$o=$run("\$wpdb->sep=[7];\$wpdb->vars=['/FROM wp_mm_suppliers WHERE id=3/'=>3];\$_POST=['supplier_id'=>'3','category_id'=>'9','confirm'=>'1'];mm_handle_move_supplier_cat();");
+t('move: target must be a separate category',strpos($o,'e_moveto')!==false&&strpos($o,'UPDATE')===false);
+$o=$run("\$wpdb->sep=[7];\$wpdb->vars=['/FROM wp_mm_suppliers WHERE id=3/'=>3];\$_POST=['supplier_id'=>'3','category_id'=>'7'];mm_handle_move_supplier_cat();");
+t('move: needs confirmation',strpos($o,'e_moveto')!==false&&strpos($o,'UPDATE')===false);
+$o=$run("\$_POST=['supplier_id'=>'3','category_id'=>'7','confirm'=>'1'];\$wpdb->sep=[7];mm_handle_move_supplier_cat();");
+t('move: unknown supplier refused',strpos($o,'e_moveto')!==false&&strpos($o,'UPDATE')===false);
+$o=$run("\$_POST=['name'=>'Облекло','separate'=>'1','parent_id'=>'0'];mm_handle_save_category();");
+t('save category stores separate=1',strpos($o,'"separate":1')!==false);
+$o=$run("\$_POST=['name'=>'Химикалки','parent_id'=>'0'];mm_handle_save_category();");
+t('save category without checkbox = separate 0',strpos($o,'"separate":0')!==false);
+
 echo "ok=$ok bad=$bad\n";

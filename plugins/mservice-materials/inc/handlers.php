@@ -6,7 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-foreach ( array( 'save_material', 'delete_material', 'delete_samples', 'save_print', 'add_variants', 'save_variants', 'move', 'count', 'save_supplier', 'save_category', 'delete_category', 'delete_supplier', 'seed' ) as $mm_a ) {
+foreach ( array( 'save_material', 'delete_material', 'delete_samples', 'save_print', 'add_variants', 'save_variants', 'move', 'count', 'save_supplier', 'save_category', 'delete_category', 'delete_supplier', 'seed', 'move_supplier_cat' ) as $mm_a ) {
 	add_action( 'admin_post_mm_' . $mm_a, 'mm_handle_' . $mm_a );
 }
 unset( $mm_a );
@@ -19,6 +19,8 @@ function mm_url( $screen = 'list', array $args = array() ) {
 function mm_messages() {
 	return array(
 		'saved'    => 'Записано.',
+		'cat_moved' => 'Материалите са преместени в категорията.',
+		'e_moveto' => 'Изберете доставчик и отделна категория и потвърдете преместването.',
 		'moved'    => 'Движението е записано.',
 		'counted'  => 'Инвентаризацията е записана.',
 		'seeded'   => 'Добавени са примерни материали (с „пример“ в името).',
@@ -338,7 +340,7 @@ function mm_handle_save_category() {
 			$parent = 0; // само две нива
 		}
 	}
-	$data = array( 'name' => $name, 'parent_id' => $parent, 'active' => mm_post( 'active', '1' ) === '0' ? 0 : 1 );
+	$data = array( 'name' => $name, 'parent_id' => $parent, 'separate' => '1' === (string) mm_post( 'separate', '0' ) ? 1 : 0, 'active' => mm_post( 'active', '1' ) === '0' ? 0 : 1 );
 	if ( $id ) {
 		// Кодът се дава веднъж и не се променя: SKU на съществуващите материали остават същите.
 		$ok = $wpdb->update( mm_table( 'categories' ), $data, array( 'id' => $id ) );
@@ -525,4 +527,20 @@ function mm_handle_delete_supplier() {
 	}
 	$ok = $wpdb->delete( mm_table( 'suppliers' ), array( 'id' => $id ), array( '%d' ) );
 	mm_back( 'suppliers', false === $ok ? 'e_db' : 'deleted' );
+}
+
+
+/** Мести всички материали на доставчик (само складови) в отделна категория – напр. всичко от Promostars в „Облекло“. Кодовете (SKU) не се променят. */
+function mm_handle_move_supplier_cat() {
+	global $wpdb;
+	mm_guard( 'mm_move_supplier_cat', 'manage_options', 'clothing' );
+	$sup = (int) mm_post( 'supplier_id', 0 );
+	$cat = (int) mm_post( 'category_id', 0 );
+	$sep = mm_separate_cat_ids();
+	if ( ! $sup || ! in_array( $cat, $sep, true ) || '1' !== (string) mm_post( 'confirm', '0' )
+		|| ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . mm_table( 'suppliers' ) . ' WHERE id=%d', $sup ) ) ) {
+		mm_back( 'clothing', 'e_moveto' );
+	}
+	$wpdb->query( $wpdb->prepare( 'UPDATE ' . mm_table( 'materials' ) . " SET category_id=%d WHERE supplier_id=%d AND kind='stock'", $cat, $sup ) );
+	mm_back( 'clothing', 'cat_moved' );
 }
