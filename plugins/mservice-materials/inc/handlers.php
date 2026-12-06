@@ -190,6 +190,10 @@ function mm_handle_save_material() {
 		if ( false === $ok ) {
 			mm_back( 'edit', 'e_db', $back );
 		}
+		if ( '1' === (string) mm_post( 'reset_avg', '0' ) ) {
+			// Продуктите и списъците ползват средната цена от входовете, ако има такава; без нея - цената на материала.
+			$wpdb->query( $wpdb->prepare( 'UPDATE ' . mm_table( 'variants' ) . ' SET avg_cost=0 WHERE material_id=%d', $id ) );
+		}
 		if ( $labels ) {
 			$r = mm_add_variants( $id, $labels );
 			if ( is_wp_error( $r ) ) {

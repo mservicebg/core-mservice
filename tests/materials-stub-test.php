@@ -149,4 +149,10 @@ $o=$run($mvhead."function mf_record_entry(\$a){echo 'EXP '.json_encode(\$a).\"\\
 t('move without checkbox: no expense',strpos($o,'EXP ')===false&&strpos($o,'moved')!==false);
 $o=$run($mvhead."function mf_record_entry(\$a){echo 'EXP '.json_encode(\$a).\"\\n\";return 1;}\$_POST=['variant_id'=>'5','type'=>'out','qty'=>'1','expense'=>'1'];mm_handle_move();");
 t('expense checkbox ignored for non-in movements',strpos($o,'EXP ')===false);
+
+$sv="\$wpdb->row=(object)['id'=>4,'kind'=>'stock','category_id'=>1,'supplier_id'=>0,'photo_id'=>0];\$wpdb->vars=['/FROM wp_mm_suppliers/'=>1,'/FROM wp_mm_categories/'=>1];\$_POST=['id'=>'4','supplier_id'=>'3','name'=>'Чаша','category_id'=>'1','kind'=>'stock','base_unit'=>'бр','purchase_unit'=>'бр','purchase_size'=>'1','price'=>'3.50','price_with_vat'=>'1','vat_rate'=>'20'";
+$o=$run($sv.",'reset_avg'=>'1'];mm_handle_save_material();");
+t('material save with reset_avg: variants avg_cost reset',strpos($o,'SET avg_cost=0 WHERE material_id=4')!==false);
+$o=$run($sv."];mm_handle_save_material();");
+t('material save without checkbox: avg untouched',strpos($o,'SET avg_cost=0')===false);
 echo "ok=$ok bad=$bad\n";

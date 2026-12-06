@@ -246,6 +246,9 @@ function mm_screen_edit() {
 	echo '<label>Цената е въведена' . mm_select( 'price_with_vat', array( '1' => 'с ДДС', '0' => 'без ДДС' ), (string) $val( 'price_with_vat', 1 ) ) . '</label>';
 	echo '<label>Ставка ДДС' . mm_select( 'vat_rate', array( '20' => '20%', '0' => '0% (без ДДС)' ), (string) (int) $val( 'vat_rate', 20 ) ) . '</label>';
 	echo '<label>Снимка (jpg, png, webp)<input class="mfd-field" type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>';
+	if ( $m ) {
+		echo '<label class="mm-check mm-wide"><input type="checkbox" name="reset_avg" value="1"> Ползвай тази цена вместо средната от склада (нулира „средната цена“ на вариантите; бройките не се променят)</label>';
+	}
 	if ( ! $m ) {
 		echo '<label>Минимум за всеки вариант<input class="mfd-field" name="min_qty" inputmode="decimal" value="0"></label>';
 	}
