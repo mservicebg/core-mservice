@@ -22,6 +22,8 @@ function st_install() {
 		secret VARCHAR(64) NOT NULL DEFAULT '',
 		connected TINYINT(1) NOT NULL DEFAULT 0,
 		last_pull DATETIME NULL,
+		last_hook DATETIME NULL,
+		last_hook_note VARCHAR(60) NOT NULL DEFAULT '',
 		created_at DATETIME NOT NULL,
 		PRIMARY KEY  (id)
 	) $c;" );

@@ -81,7 +81,9 @@ t('connect failure reported',strpos(post('connect',['id'=>'1']),'e_hook')!==fals
 $S=$wpdb->t['stores'][1];$body=json_encode($ORDER);$sig=base64_encode(hash_hmac('sha256',$body,$S->secret,true));
 $r=st_rest_hook(new Req(1,$body,$sig));
 t('webhook: valid signature stored',$r->s===200&&count($wpdb->t['orders'])===1);
+t('webhook: last hook logged with order number',strpos($wpdb->t['stores'][1]->last_hook_note,'1001')!==false);
 $r=st_rest_hook(new Req(1,$body,'bad'));t('webhook: bad signature 401',$r->s===401);
+t('webhook: bad signature logged for diagnosis',$wpdb->t['stores'][1]->last_hook_note==='грешен подпис');
 $r=st_rest_hook(new Req(1,$body,''));t('webhook: missing signature 401',$r->s===401);
 $r=st_rest_hook(new Req(99,$body,$sig));t('webhook: unknown store 404',$r->s===404);
 $ping='webhook_id=5';$r=st_rest_hook(new Req(1,$ping,base64_encode(hash_hmac('sha256',$ping,$S->secret,true))));t('webhook: ping answered 200, nothing stored',$r->s===200&&count($wpdb->t['orders'])===1);

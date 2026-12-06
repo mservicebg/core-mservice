@@ -201,6 +201,11 @@ function st_handle_pull() {
 }
 
 /** Webhook от WooCommerce: подпис = base64(HMAC-SHA256(тяло, тайна на магазина)). */
+function st_hook_log( $s, $note ) {
+	global $wpdb;
+	$wpdb->update( st_table( 'stores' ), array( 'last_hook' => current_time( 'mysql' ), 'last_hook_note' => $note ), array( 'id' => (int) $s->id ) );
+}
+
 function st_rest_hook( $req ) {
 	$s = st_get_store( (int) $req['id'] );
 	if ( ! $s || '' === $s->secret ) {
@@ -209,13 +214,16 @@ function st_rest_hook( $req ) {
 	$body = (string) $req->get_body();
 	$sig  = (string) $req->get_header( 'x_wc_webhook_signature' );
 	if ( '' === $sig || ! hash_equals( base64_encode( hash_hmac( 'sha256', $body, $s->secret, true ) ), $sig ) ) {
+		st_hook_log( $s, '' === $sig ? 'без подпис' : 'грешен подпис' );
 		return new WP_REST_Response( array( 'ok' => false ), 401 );
 	}
 	$o = json_decode( $body, true );
 	if ( ! is_array( $o ) || empty( $o['id'] ) || ! isset( $o['line_items'] ) ) {
+		st_hook_log( $s, 'тестово съобщение' );
 		return new WP_REST_Response( array( 'ok' => true, 'ping' => true ), 200 ); // тестово съобщение при създаване на webhook
 	}
 	st_upsert_order( $s, $o );
+	st_hook_log( $s, 'поръчка №' . ( isset( $o['number'] ) ? $o['number'] : $o['id'] ) );
 	return new WP_REST_Response( array( 'ok' => true ), 200 );
 }
 
