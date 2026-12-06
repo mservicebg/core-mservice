@@ -3,8 +3,8 @@
  * Hans (hansbg.com, „ХАНС ЕООД“): импорт от PDF на количката (hansbg.com/cart.html -> Печат -> „Запази като PDF“).
  * Редът е артикул + атрибути (цвят, размер, опаковка). Атрибутите са в отделни прозрачни блокове (форми) в PDF-а,
  * затова се четат от MM_Pdf_Text::runs() в реда на изрисуване: име -> брой -> цена -> сума -> атрибути.
- * ДОПУСКАНЕ: цените в количката са БЕЗ ДДС (пише „Сума нето“); тук се превръщат в цена с ДДС (фирмата не е по ДДС).
- * Ако Hans показва цени с ДДС, сменете VAT на 0 (виж README) - иначе себестойността е с 20% по-висока.
+ * Цените в количката на Hans са С ДДС (потвърдено от потребителя; „Сума нето“ е равна на „Общо“). Затова НЯМА
+ * надценяване с 20%: сумата на реда е крайната. Ако някога станат без ДДС, сменете PRICES_INCL_VAT на false.
  */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class MM_Hans {
 	const VAT = 20;
+	const PRICES_INCL_VAT = true;
 
 	private static function num( $s ) {
 		return (float) str_replace( ',', '', (string) $s );
@@ -52,15 +53,17 @@ final class MM_Hans {
 		if ( mb_strlen( $code ) > 60 ) { // полето е 60 знака: кратко + отпечатък, за да остане уникален
 			$code = mb_substr( $code, 0, 51 ) . '~' . substr( md5( $code ), 0, 8 );
 		}
-		$gross = round( $net_total * ( 1 + self::VAT / 100 ), 2 );
+		$gross = self::PRICES_INCL_VAT ? round( $net_total, 2 ) : round( $net_total * ( 1 + self::VAT / 100 ), 2 );
+		$vat   = round( $gross - $gross / ( 1 + self::VAT / 100 ), 2 );
+		$excl  = $gross - $vat;
 		return array(
 			'model'    => mb_substr( $name, 0, 190 ),
 			'code'     => $code,
 			'color'    => $label,
 			'qty'      => $qty,
-			'listed'   => number_format( $net_total / $qty, 4, '.', '' ),
+			'listed'   => number_format( $excl / $qty, 4, '.', '' ),
 			'discount' => '0',
-			'vat'      => number_format( $gross - $net_total, 2, '.', '' ),
+			'vat'      => number_format( $vat, 2, '.', '' ),
 			'total'    => $gross,
 			'price'    => number_format( $gross / $qty, 6, '.', '' ),
 			'cslug'    => self::slug( $label ),
@@ -202,7 +205,7 @@ final class MM_Hans {
 			'date'      => $date,
 			'rows'      => $out,
 			'sum'       => round( array_sum( array_column( $out, 'total' ) ), 2 ),
-			'grand'     => number_format( round( $net * ( 1 + self::VAT / 100 ), 2 ), 2, '.', '' ),
+			'grand'     => number_format( self::PRICES_INCL_VAT ? round( $net, 2 ) : round( $net * ( 1 + self::VAT / 100 ), 2 ), 2, '.', '' ),
 			'images_ok' => $with,
 		);
 	}

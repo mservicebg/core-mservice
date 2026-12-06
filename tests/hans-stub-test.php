@@ -27,8 +27,8 @@ t('names joined over wrapped lines',$r['rows'][2]['model']==='Чаша бяла 
 t('attribute with color',$r['rows'][0]['color']==='ЛИЛАВО'&&$r['rows'][1]['color']==='СИВ'&&$r['rows'][5]['color']==='5 мм.');
 t('default pack "НА БРОЙ" is not part of label/code',$r['rows'][2]['color']===''&&strpos($r['rows'][2]['code'],'БРОЙ')===false);
 t('codes are uppercase, unique, <=60',(function($rows){$c=array_column($rows,'code');return count(array_unique($c))===count($c)&&max(array_map('mb_strlen',$c))<=60&&$c[0]==='НЕСЕСЕР-С-ПАЙЕТИ/ЛИЛАВО';})($r['rows']));
-t('net -> gross x1.2 per line',$r['rows'][0]['total']==5.52&&$r['rows'][1]['total']==19.87&&$r['rows'][3]['price']==='0.216000'&&$r['rows'][0]['listed']==='4.6000'&&$r['rows'][0]['vat']==='0.92');
-t('sum and grand = net*1.2',abs($r['sum']-64.85)<0.011&&$r['grand']==='64.85');
+t('prices include VAT: line total = shown total, no x1.2',$r['rows'][0]['total']==4.6&&$r['rows'][1]['total']==16.56&&$r['rows'][3]['price']==='0.180000'&&$r['rows'][0]['listed']==='3.8300'&&$r['rows'][0]['vat']==='0.77');
+t('sum and grand = cart total (no x1.2)',abs($r['sum']-54.04)<0.011&&$r['grand']==='54.04');
 t('no images given -> none embedded',!isset($r['rows'][0]['embedded'])&&$r['images_ok']===false);
 $im=['A','B','C','D','E','F'];$r2=MM_Hans::parse_runs($runs,$im);t('images by row order when counts match',$r2['rows'][3]['embedded']==='D'&&$r2['images_ok']===true);
 $r3=MM_Hans::parse_runs($runs,['A','B']);t('image count mismatch -> no photos, not an error',!isset($r3['rows'][0]['embedded']));
@@ -41,7 +41,7 @@ t('incomplete last item -> error',strpos(fails(function(){MM_Hans::parse_runs(ar
 t('attribute before any item -> error',strpos(fails(function(){MM_Hans::parse_runs(array_merge([R('Начало',10),R('Виж Количка',10)],attr('Цвят - СИВ',9)));}),'Атрибут без артикул')!==false);
 // един и същ артикул два пъти се събира
 $dup=array_merge(head('€4.00'),row('Чаша',1,'€2.00','€2.00'),attr('Цвят - СИВ',1),row('Чаша',1,'€2.00','€2.00'),attr('Цвят - СИВ',2),[R('Виж Количка',30)]);
-$rd=MM_Hans::parse_runs($dup);t('same item+attrs twice are merged',count($rd['rows'])===1&&$rd['rows'][0]['qty']===2&&abs($rd['rows'][0]['total']-4.8)<0.001);
+$rd=MM_Hans::parse_runs($dup);t('same item+attrs twice are merged',count($rd['rows'])===1&&$rd['rows'][0]['qty']===2&&abs($rd['rows'][0]['total']-4.0)<0.001);
 // дълго име -> кратък код с отпечатък
 $long=str_repeat('Много дълго име ',8);$rl=MM_Hans::parse_runs(array_merge(head('€1.00'),row([$long],1,'€1.00','€1.00'),[R('Виж Количка',30)]));
 t('long name -> code <=60 with hash',mb_strlen($rl['rows'][0]['code'])<=60&&strpos($rl['rows'][0]['code'],'~')!==false);
