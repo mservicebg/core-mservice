@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Stores
  * Description: Връзка на хъба с WooCommerce магазините (Euforia, Brandero): входящи поръчки чрез webhook и бутон „Направи продажби“. Нужни: Продажби, Продукция, Материали, Финанси.
- * Version: 0.1.1
+ * Version: 0.1.2
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ST_VERSION', '0.1.1' );
+define( 'ST_VERSION', '0.1.2' );
 define( 'ST_DB_VERSION', '2' );
 define( 'ST_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ST_URI', plugin_dir_url( __FILE__ ) );

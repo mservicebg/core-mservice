@@ -139,6 +139,10 @@ function st_handle_connect() {
 	if ( ! $s ) {
 		st_back( 'stores', 'e_store' );
 	}
+	if ( '' === (string) $s->secret ) { // липсваща тайна -> 404 при всяко известие; създава се нова
+		$s->secret = wp_generate_password( 32, false );
+		$wpdb->update( st_table( 'stores' ), array( 'secret' => $s->secret ), array( 'id' => (int) $s->id ) );
+	}
 	$url   = st_hook_url( $s->id );
 	$have  = st_api( $s, 'GET', 'webhooks?per_page=100' );
 	if ( is_wp_error( $have ) || 200 !== $have['code'] || ! is_array( $have['data'] ) ) {
@@ -146,7 +150,9 @@ function st_handle_connect() {
 	}
 	$by = array();
 	foreach ( $have['data'] as $w ) {
-		if ( isset( $w['delivery_url'], $w['topic'], $w['id'] ) && $w['delivery_url'] === $url ) {
+		// наши са: същият адрес, СТАР номер на магазин в адреса или създадени от хъба (име) - всички се пренасочват към текущия адрес
+		$ours = isset( $w['delivery_url'] ) && ( $w['delivery_url'] === $url || false !== strpos( (string) $w['delivery_url'], '/mservice-stores/v1/hook/' ) || 0 === strpos( (string) ( $w['name'] ?? '' ), 'Mservice хъб' ) );
+		if ( $ours && isset( $w['topic'], $w['id'] ) && ! isset( $by[ $w['topic'] ] ) ) {
 			$by[ $w['topic'] ] = (int) $w['id'];
 		}
 	}
@@ -158,6 +164,7 @@ function st_handle_connect() {
 		}
 	}
 	$wpdb->update( st_table( 'stores' ), array( 'connected' => 1 ), array( 'id' => (int) $s->id ) );
+	delete_option( 'st_unknown_hook' );
 	st_back( 'stores', 'connected' );
 }
 
@@ -209,6 +216,7 @@ function st_hook_log( $s, $note ) {
 function st_rest_hook( $req ) {
 	$s = st_get_store( (int) $req['id'] );
 	if ( ! $s || '' === $s->secret ) {
+		update_option( 'st_unknown_hook', array( 'id' => (int) $req['id'], 'at' => current_time( 'mysql' ), 'why' => $s ? 'празна тайна' : 'няма магазин с този номер' ), false );
 		return new WP_REST_Response( array( 'ok' => false ), 404 );
 	}
 	$body = (string) $req->get_body();

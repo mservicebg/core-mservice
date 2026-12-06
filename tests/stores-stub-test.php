@@ -5,7 +5,7 @@ function wp_json_encode($d,$f=0){return json_encode($d,$f|JSON_UNESCAPED_UNICODE
 $_GET=[];$_POST=[];$OPT=[];
 function plugin_dir_path($f){return dirname($f).'/';} function plugin_dir_url($f){return 'https://x/';}
 function register_activation_hook(){} function add_action(){} function add_filter(){} function apply_filters($h,$v){return $v;}
-function get_option($k,$d=false){global $OPT;return $OPT[$k]??$d;} function update_option($k,$v){global $OPT;$OPT[$k]=$v;}
+function get_option($k,$d=false){global $OPT;return $OPT[$k]??$d;} function update_option($k,$v,$a=null){global $OPT;$OPT[$k]=$v;} function delete_option($k){global $OPT;unset($OPT[$k]);}
 function esc_html($s){return htmlspecialchars((string)$s,ENT_QUOTES);} function esc_attr($s){return esc_html($s);} function esc_url($s){return esc_html($s);} function esc_url_raw($s){return filter_var($s,FILTER_VALIDATE_URL)?$s:'';}
 function sanitize_key($s){return preg_replace('/[^a-z0-9_\-]/','',strtolower((string)$s));} function sanitize_text_field($s){return trim(strip_tags((string)$s));} function wp_unslash($s){return $s;}
 function admin_url($p=''){return 'https://x/wp-admin/'.$p;} function home_url($p=''){return 'https://x'.$p;} function add_query_arg($a,$u){return $u.'?'.http_build_query($a);} function rest_url($p=''){return 'https://core.x/wp-json/'.$p;}
@@ -74,6 +74,20 @@ $HTTP=['~^GET .*webhooks~'=>['code'=>200,'body'=>json_encode([['id'=>5,'topic'=>
  '~^POST .*webhooks~'=>function($a)use(&$created){$created[]=['POST',$a['body']];return ['code'=>201,'body'=>'{}'];}];
 $u=post('connect',['id'=>'1']);
 t('connect: existing hook updated, missing created, no duplicates',strpos($u,'st_ok=connected')!==false&&count($created)===2&&$created[0][0]==='PUT'&&$created[1][0]==='POST'&&strpos($created[1][1],'order.updated')!==false&&strpos($created[1][1],str_repeat('a',32))!==false&&(int)$wpdb->t['stores'][1]->connected===1);
+// стари webhook-ове сочат към друг номер на магазин (напр. след изтриване и ново добавяне) -> пренасочват се, не се дублират
+$created=[];
+$HTTP=['~^GET .*webhooks~'=>['code'=>200,'body'=>json_encode([['id'=>7,'topic'=>'order.created','name'=>'Mservice хъб: order.created','delivery_url'=>'https://core.x/wp-json/mservice-stores/v1/hook/9'],['id'=>8,'topic'=>'order.updated','name'=>'Mservice хъб: order.updated','delivery_url'=>'https://core.x/wp-json/mservice-stores/v1/hook/9'],['id'=>3,'topic'=>'order.created','name'=>'Друг плъгин','delivery_url'=>'https://other.example/hook']])],
+ '~^PUT .*webhooks/(7|8)~'=>function($a)use(&$created){$created[]=['PUT',$a['body']];return ['code'=>200,'body'=>'{}'];},
+ '~^POST .*webhooks~'=>function($a)use(&$created){$created[]=['POST',$a['body']];return ['code'=>201,'body'=>'{}'];}];
+post('connect',['id'=>'1']);
+t('connect: old hooks with wrong store number are redirected (PUT), no duplicates, foreign hooks untouched',count($created)===2&&$created[0][0]==='PUT'&&$created[1][0]==='PUT'&&substr(json_decode($created[0][1],true)['delivery_url'],-7)==='/hook/1');
+$wpdb->t['stores'][1]->secret='';
+post('connect',['id'=>'1']);
+t('connect: empty secret regenerated',strlen($wpdb->t['stores'][1]->secret)===32);
+$OPT['st_unknown_hook']=['id'=>5,'at'=>'2026-12-06 10:00:00','why'=>'няма магазин с този номер'];
+ob_start();st_screen_stores();$h=ob_get_clean();t('stores screen warns about hook to unknown store',strpos($h,'номер 5')!==false);
+$r=st_rest_hook(new Req(99,'{}','x'));t('unknown store hook recorded for diagnosis',$OPT['st_unknown_hook']['id']===99);
+post('connect',['id'=>'1']);t('connect clears the warning',!isset($OPT['st_unknown_hook']));
 $HTTP=['~^GET .*webhooks~'=>['code'=>200,'body'=>'[]'],'~^POST~'=>['code'=>400,'body'=>'{}']];
 t('connect failure reported',strpos(post('connect',['id'=>'1']),'e_hook')!==false);
 

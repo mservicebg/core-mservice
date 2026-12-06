@@ -34,12 +34,16 @@ function st_status_chip( $status ) {
 function st_screen_stores() {
 	st_notice();
 	$stores = st_stores();
+	$unk = get_option( 'st_unknown_hook' );
+	if ( is_array( $unk ) && ! empty( $unk['id'] ) ) {
+		echo '<div class="mfd-alert mfd-alert-err">Магазин е пратил известие към номер ' . (int) $unk['id'] . ' (' . esc_html( $unk['why'] ) . ', ' . esc_html( mysql2date( 'd.m.Y H:i', $unk['at'] ) ) . '). Натиснете „Свържи (webhook)“ на магазина – старите webhook-ове ще бъдат пренасочени.</div>';
+	}
 	$edit   = (int) st_get( 'edit', 0 );
 	$cur    = $edit ? st_get_store( $edit ) : null;
 	if ( $stores ) {
 		echo '<table class="mfd-table mm-table"><thead><tr><th>Магазин</th><th>Бранд</th><th>Връзка</th><th>Последно теглене</th><th>Последен webhook</th><th></th></tr></thead><tbody>';
 		foreach ( $stores as $s ) {
-			echo '<tr><td>' . esc_html( $s->name ) . '<div class="st-meta">' . esc_html( $s->url ) . '</div></td><td>' . esc_html( $s->brand ) . '</td><td>' . ( (int) $s->connected ? '<span class="st-chip ok">свързан (webhook)</span>' : '<span class="st-chip warn">не е свързан</span>' ) . '</td><td>' . ( $s->last_pull ? esc_html( mysql2date( 'd.m.Y H:i', $s->last_pull ) ) : '–' ) . '</td><td>' . ( ! empty( $s->last_hook ) ? esc_html( mysql2date( 'd.m.Y H:i', $s->last_hook ) ) . '<div class="st-meta">' . esc_html( $s->last_hook_note ) . '</div>' : '<span class="st-meta">още нито един</span>' ) . '</td><td class="mm-act">';
+			echo '<tr><td>' . esc_html( $s->name ) . '<div class="st-meta">' . esc_html( $s->url ) . '</div></td><td>' . esc_html( $s->brand ) . '</td><td>' . ( (int) $s->connected ? '<span class="st-chip ok">свързан (webhook)</span>' : '<span class="st-chip warn">не е свързан</span>' ) . '</td><td>' . ( ! empty( $s->last_pull ) ? esc_html( mysql2date( 'd.m.Y H:i', $s->last_pull ) ) : '–' ) . '</td><td>' . ( ! empty( $s->last_hook ) ? esc_html( mysql2date( 'd.m.Y H:i', $s->last_hook ) ) . '<div class="st-meta">' . esc_html( $s->last_hook_note ) . '</div>' : '<span class="st-meta">още нито един</span>' ) . '</td><td class="mm-act">';
 			foreach ( array( 'st_test' => 'Провери връзката', 'st_connect' => 'Свържи (webhook)', 'st_pull' => 'Изтегли поръчки' ) as $act => $label ) {
 				st_form_open( $act, 'style="display:inline"' );
 				echo '<input type="hidden" name="id" value="' . (int) $s->id . '"><button class="mfd-btn mm-alt" type="submit">' . esc_html( $label ) . '</button></form> ';
