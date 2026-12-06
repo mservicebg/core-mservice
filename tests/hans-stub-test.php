@@ -53,7 +53,7 @@ $rp=MM_Hans::parse_runs($p2);t('footer text ignored, second page rows continue',
 $f=getenv('HANS_SAMPLE');
 if($f&&is_file($f)){$rr=mm_hans_cart_read($f);
  t('real Hans PDF: 6 rows with 6 photos',count($rr['rows'])===6&&$rr['images_ok']&&count(array_filter(array_column($rr['rows'],'embedded')))===6);
- t('real Hans PDF: sum 64.85, attributes',abs($rr['sum']-64.85)<0.011&&$rr['rows'][5]['color']==='5 мм.'&&$rr['rows'][1]['color']==='СИВ'&&$rr['rows'][0]['qty']===1);
+ t('real Hans PDF: sum 54.04 (VAT incl.), attributes',abs($rr['sum']-54.04)<0.011&&$rr['rows'][5]['color']==='5 мм.'&&$rr['rows'][1]['color']==='СИВ'&&$rr['rows'][0]['qty']===1);
  t('real Hans PDF detected',mm_hans_detect($f));
  t('real Hans PDF is not detected as Promostars',!mm_promostars_detect_cart($f)&&!mm_promostars_detect_order($f));}
 
