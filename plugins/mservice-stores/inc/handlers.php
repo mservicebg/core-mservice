@@ -10,7 +10,7 @@ foreach ( array( 'save_store', 'delete_store', 'test', 'connect', 'pull', 'conve
 function st_register_rest() {
 	register_rest_route(
 		'mservice-stores/v1',
-		'/hook/(?P<id>\d+)',
+		'/hook/(?P<store>\d+)',
 		array(
 			'methods'             => 'POST',
 			'callback'            => 'st_rest_hook',
@@ -214,12 +214,19 @@ function st_hook_log( $s, $note ) {
 }
 
 function st_rest_hook( $req ) {
-	$s = st_get_store( (int) $req['id'] );
+	// Номерът на магазина е ОТ АДРЕСА: $req['id'] би взел полето „id“ от JSON тялото (номера на поръчката), защото тялото има предимство.
+	$up  = $req->get_url_params();
+	$sid = isset( $up['store'] ) ? (int) $up['store'] : 0;
+	$s   = st_get_store( $sid );
 	if ( ! $s || '' === $s->secret ) {
-		update_option( 'st_unknown_hook', array( 'id' => (int) $req['id'], 'at' => current_time( 'mysql' ), 'why' => $s ? 'празна тайна' : 'няма магазин с този номер' ), false );
+		update_option( 'st_unknown_hook', array( 'id' => $sid, 'at' => current_time( 'mysql' ), 'why' => $s ? 'празна тайна' : 'няма магазин с този номер' ), false );
 		return new WP_REST_Response( array( 'ok' => false ), 404 );
 	}
 	$body = (string) $req->get_body();
+	if ( preg_match( '/^webhook_id=\d+$/', $body ) ) { // тестово съобщение (ping) на WooCommerce при създаване/промяна на webhook: идва без подпис
+		st_hook_log( $s, 'тестово съобщение' );
+		return new WP_REST_Response( array( 'ok' => true, 'ping' => true ), 200 );
+	}
 	$sig  = (string) $req->get_header( 'x_wc_webhook_signature' );
 	if ( '' === $sig || ! hash_equals( base64_encode( hash_hmac( 'sha256', $body, $s->secret, true ) ), $sig ) ) {
 		st_hook_log( $s, '' === $sig ? 'без подпис' : 'грешен подпис' );

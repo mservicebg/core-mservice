@@ -14,7 +14,8 @@ function is_user_logged_in(){return true;} function current_user_can($c){return 
 function mysql2date($f,$d){return $d;} function selected($a,$b,$e=true){return $a==$b?' selected':'';}
 function is_wp_error($x){return $x instanceof WP_Error;} class WP_Error{public $c;function __construct($c='',$m=''){$this->c=$c;$this->m=$m;}function get_error_message(){return $this->m;}}
 class WP_REST_Response{public $d,$s;function __construct($d,$s=200){$this->d=$d;$this->s=$s;}}
-class Req implements ArrayAccess{public $id,$body,$sig;function __construct($id,$body,$sig){$this->id=$id;$this->body=$body;$this->sig=$sig;}function get_body(){return $this->body;}function get_header($h){return $this->sig;}function offsetGet($k):mixed{return $this->id;}function offsetExists($k):bool{return true;}function offsetSet($k,$v):void{}function offsetUnset($k):void{}}
+class Req{public $store,$body,$sig;function __construct($store,$body,$sig){$this->store=$store;$this->body=$body;$this->sig=$sig;}function get_body(){return $this->body;}function get_header($h){return $this->sig;}function get_url_params(){return ['store'=>(string)$this->store];}
+ /* както в WordPress: полетата от JSON тялото имат предимство пред тези от адреса */ function offsetGet($k){$j=json_decode($this->body,true);return is_array($j)&&isset($j[$k])?$j[$k]:$this->store;}}
 class RedirectEx extends Exception{public $url;} function wp_safe_redirect($u){$e=new RedirectEx($u);$e->url=$u;throw $e;}
 function dbDelta($s){} function get_query_var($k){return '';} function wp_enqueue_style(){} function register_rest_route(){}
 // --- HTTP
@@ -86,7 +87,7 @@ post('connect',['id'=>'1']);
 t('connect: empty secret regenerated',strlen($wpdb->t['stores'][1]->secret)===32);
 $OPT['st_unknown_hook']=['id'=>5,'at'=>'2026-12-06 10:00:00','why'=>'няма магазин с този номер'];
 ob_start();st_screen_stores();$h=ob_get_clean();t('stores screen warns about hook to unknown store',strpos($h,'номер 5')!==false);
-$r=st_rest_hook(new Req(99,'{}','x'));t('unknown store hook recorded for diagnosis',$OPT['st_unknown_hook']['id']===99);
+$r=st_rest_hook(new Req(98,'{}','x'));t('unknown store hook recorded for diagnosis',$OPT['st_unknown_hook']['id']===98);
 post('connect',['id'=>'1']);t('connect clears the warning',!isset($OPT['st_unknown_hook']));
 $HTTP=['~^GET .*webhooks~'=>['code'=>200,'body'=>'[]'],'~^POST~'=>['code'=>400,'body'=>'{}']];
 t('connect failure reported',strpos(post('connect',['id'=>'1']),'e_hook')!==false);
@@ -99,8 +100,12 @@ t('webhook: last hook logged with order number',strpos($wpdb->t['stores'][1]->la
 $r=st_rest_hook(new Req(1,$body,'bad'));t('webhook: bad signature 401',$r->s===401);
 t('webhook: bad signature logged for diagnosis',$wpdb->t['stores'][1]->last_hook_note==='грешен подпис');
 $r=st_rest_hook(new Req(1,$body,''));t('webhook: missing signature 401',$r->s===401);
-$r=st_rest_hook(new Req(99,$body,$sig));t('webhook: unknown store 404',$r->s===404);
+$r=st_rest_hook(new Req(99,json_encode(['id'=>501,'line_items'=>[]]),$sig));t('webhook: unknown store 404',$r->s===404&&$OPT['st_unknown_hook']['id']===99);
 $ping='webhook_id=5';$r=st_rest_hook(new Req(1,$ping,base64_encode(hash_hmac('sha256',$ping,$S->secret,true))));t('webhook: ping answered 200, nothing stored',$r->s===200&&count($wpdb->t['orders'])===1);
+$r=st_rest_hook(new Req(1,'webhook_id=5',''));t('webhook: UNSIGNED ping (as WooCommerce sends it) answered 200',$r->s===200&&$wpdb->t['stores'][1]->last_hook_note==='тестово съобщение');
+$r=st_rest_hook(new Req(1,$body,''));t('webhook: unsigned real order still refused',$r->s===401);
+unset($OPT['st_unknown_hook']);$r=st_rest_hook(new Req(1,$body,$sig));
+t('REGRESSION: body id (order 501) is not mistaken for store id (valid signed order accepted)',$r->s===200&&!isset($OPT['st_unknown_hook']));
 $o=reset($wpdb->t['orders']);
 t('order stored: number, customer name, total, date',$o->number==='1001'&&$o->customer==='Иван Петров'&&abs($o->total-30)<1e-6&&$o->ordered_at==='2026-12-05 14:30:00'&&$o->state==='new');
 t('NO personal data stored (email, phone, address)',strpos($o->payload,'ivan@x.bg')===false&&strpos($o->payload,'0888')===false&&strpos($o->payload,'Тайна')===false);
