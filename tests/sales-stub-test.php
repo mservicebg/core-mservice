@@ -1,0 +1,119 @@
+<?php
+// Тест на Продажби с памет вместо MySQL и имитация на Материали/Продукция/Финанси. НЕ проверява истински SQL.
+define('ABSPATH','/x/');
+$_GET=[];$_POST=[];$OPT=[];
+function plugin_dir_path($f){return dirname($f).'/';} function plugin_dir_url($f){return 'https://x/';}
+function register_activation_hook(){} function add_action(){} function add_filter(){} function apply_filters($h,$v){return $v;}
+function get_option($k,$d=false){global $OPT;return $OPT[$k]??$d;} function update_option($k,$v){global $OPT;$OPT[$k]=$v;}
+function esc_html($s){return htmlspecialchars((string)$s,ENT_QUOTES);} function esc_attr($s){return esc_html($s);} function esc_url($s){return esc_html($s);}
+function sanitize_key($s){return preg_replace('/[^a-z0-9_\-]/','',strtolower((string)$s));} function sanitize_text_field($s){return trim(strip_tags((string)$s));} function wp_unslash($s){return $s;}
+function admin_url($p=''){return 'https://x/wp-admin/'.$p;} function home_url($p=''){return 'https://x'.$p;} function add_query_arg($a,$u){return $u.'?'.http_build_query($a);}
+function wp_nonce_field($a){echo '<input type="hidden" name="_wpnonce" value="n">';} function check_admin_referer($a){}
+function is_user_logged_in(){return true;} function current_user_can($c){return true;} function get_current_user_id(){return 1;} function current_time($t){return '2026-12-06 10:00:00';}
+function wp_date($f){return $f==='Y-m'?'2026-12':'2026-12-06';} function mysql2date($f,$d){return $d;} function selected($a,$b,$e=true){return $a==$b?' selected':'';} function checked($a,$b,$e=true){return $a==$b?' checked':'';}
+function is_wp_error($x){return $x instanceof WP_Error;} class WP_Error{public $m;function __construct($c='',$m=''){$this->m=$m;}}
+class RedirectEx extends Exception{public $url;} function wp_safe_redirect($u){$e=new RedirectEx($u);$e->url=$u;throw $e;}
+function dbDelta($s){} function get_query_var($k){return '';} function wp_enqueue_style(){}
+// --- имитация на Продукция
+function pr_table($n){return 'wp_pr_'.$n;}
+$PRODUCTS=[1=>(object)['id'=>1,'name'=>'Чаша с гравиране','brand'=>'Euforia','final_price'=>'12.00'],2=>(object)['id'=>2,'name'=>'Празен','brand'=>'','final_price'=>null],3=>(object)['id'=>3,'name'=>'Комплект','brand'=>'Brandero','final_price'=>'30.00']];
+$LINES=[1=>[(object)['kind'=>'variant','ref_id'=>10,'qty'=>1,'label'=>'','rate'=>0],(object)['kind'=>'pers','ref_id'=>7,'qty'=>1,'label'=>'','rate'=>0],(object)['kind'=>'labor','ref_id'=>0,'qty'=>30,'label'=>'Опаковане','rate'=>12]],2=>[],3=>[(object)['kind'=>'product','ref_id'=>1,'qty'=>2,'label'=>'','rate'=>0],(object)['kind'=>'variant','ref_id'=>11,'qty'=>1,'label'=>'','rate'=>0]]];
+$PERS=[7=>[(object)['variant_id'=>12,'qty'=>0.5],(object)['variant_id'=>10,'qty'=>1]]];
+function pr_product_lines($id){global $LINES;return $LINES[$id]??[];} function pr_pers_lines($id){global $PERS;return $PERS[$id]??[];}
+$VAR=[10=>['name'=>'Чаша бяла','kind'=>'stock','cost'=>2.0,'stock'=>10.0],11=>['name'=>'Кутия','kind'=>'stock','cost'=>0.5,'stock'=>1.0],12=>['name'=>'Лак','kind'=>'stock','cost'=>0.2,'stock'=>3.0],13=>['name'=>'Услуга гравиране','kind'=>'service','cost'=>1.0,'stock'=>0.0]];
+function pr_variant_info($v){global $VAR;if(!isset($VAR[$v]))return null;return ['id'=>$v,'name'=>$VAR[$v]['name'],'sku'=>'','unit'=>'бр','kind'=>$VAR[$v]['kind'],'cost'=>$VAR[$v]['cost'],'missing'=>$VAR[$v]['cost']<=0];}
+function pr_product_breakdown($id){return [[],10.0,0];} function pr_ceil($v){return ceil($v*100)/100;}
+// --- имитация на Материали
+$MOVES=[];$MOVE_FAIL=null;
+function mm_get_variant_rows($f,$l){global $VAR;return isset($VAR[$f['id']])?[(object)['stock_qty'=>$VAR[$f['id']]['stock']]]:[];}
+function mm_record_movement($vid,$type,$qty,$cost,$meta=[]){global $VAR,$MOVES,$MOVE_FAIL;if($MOVE_FAIL===$vid)return new WP_Error('x','fail');if($type==='out'){if($qty>$VAR[$vid]['stock']+0.00005)return new WP_Error('x','short');$VAR[$vid]['stock']-=$qty;}else{$VAR[$vid]['stock']+=$qty;}$MOVES[]=[$vid,$type,round($qty,4),$meta['source']??'',$meta['doc_ref']??''];return count($MOVES);}
+function mm_money($v){return number_format((float)$v,2,',',' ').' €';}
+// --- имитация на Финанси
+$FIN=[];$FIN_FAIL=false;function mf_record_entry($a){global $FIN,$FIN_FAIL;if($FIN_FAIL)return new WP_Error('mf','x');$FIN[]=$a;return count($FIN);}
+// --- памет вместо MySQL (само заявките на този плъгин)
+class MemDB{public $prefix='wp_';public $insert_id=0;public $t=['sales'=>[],'sale_items'=>[]];
+ function get_charset_collate(){return '';} function prepare($q,...$a){if(count($a)==1&&is_array($a[0]))$a=$a[0];$i=0;return preg_replace_callback('/%[sdf]/',function($m)use(&$i,$a){$v=$a[$i++]??'';return $m[0]=='%d'?(int)$v:"'".addslashes($v)."'";},$q);}
+ function insert($tb,$d){$n=preg_replace('/^wp_sa_/','',$tb);$this->insert_id=count($this->t[$n])?max(array_keys($this->t[$n]))+1:1;$this->t[$n][$this->insert_id]=(object)($d+['id'=>$this->insert_id]);return 1;}
+ function update($tb,$d,$w){$n=preg_replace('/^wp_sa_/','',$tb);foreach($this->t[$n] as $r)if($r->id==$w['id'])foreach($d as $k=>$v)$r->$k=$v;return 1;}
+ function delete($tb,$w){$n=preg_replace('/^wp_sa_/','',$tb);foreach($this->t[$n] as $k=>$r){foreach($w as $c=>$v)if($r->$c==$v){unset($this->t[$n][$k]);break;}}return 1;}
+ function get_row($q){global $PRODUCTS;if(preg_match('/FROM wp_pr_products WHERE id=(\d+)/',$q,$m))return $PRODUCTS[$m[1]]??null;if(preg_match('/FROM wp_sa_sales WHERE id=(\d+)/',$q,$m))return $this->t['sales'][$m[1]]??null;return null;}
+ function get_results($q){global $PRODUCTS;if(strpos($q,'FROM wp_pr_products')!==false)return array_values($PRODUCTS);if(preg_match('/FROM wp_sa_sale_items WHERE sale_id=(\d+)/',$q,$m))return array_values(array_filter($this->t['sale_items'],function($r)use($m){return $r->sale_id==$m[1];}));if(preg_match("/FROM wp_sa_sales WHERE sold_at >= '([^']+)' AND sold_at < '([^']+)'/",$q,$m))return array_values(array_filter($this->t['sales'],function($r)use($m){return $r->sold_at>=$m[1]&&$r->sold_at<$m[2];}));return [];}}
+$wpdb=new MemDB;
+$d=__DIR__.'/../plugins/mservice-sales/';
+require $d.'mservice-sales.php';
+$ok=0;$bad=0;function t($n,$c){global $ok,$bad;if($c)$ok++;else{$bad++;echo "FAIL: $n\n";}}
+function post($a,$f){global $_POST;$_POST=$f;try{$f2='sa_handle_'.$a;$f2();}catch(RedirectEx $e){return $e->url;}return 'NOREDIRECT';}
+function reset_state(){global $wpdb,$VAR,$MOVES,$FIN,$MOVE_FAIL,$FIN_FAIL,$OPT;$wpdb->t=['sales'=>[],'sale_items'=>[]];$MOVES=[];$FIN=[];$MOVE_FAIL=null;$FIN_FAIL=false;$OPT=[];$VAR[10]['stock']=10.0;$VAR[11]['stock']=1.0;$VAR[12]['stock']=3.0;}
+
+// --- план
+$p=sa_plan(1,2);
+t('plan: direct + personalization materials merged (variant 10: 2 + 2)',abs(array_values(array_filter($p['items'],function($i){return $i['variant_id']===10;}))[0]['need']-4.0)<1e-9);
+t('plan: lacquer 0.5 x 2 = 1',abs(array_values(array_filter($p['items'],function($i){return $i['variant_id']===12;}))[0]['need']-1.0)<1e-9);
+t('plan: labour 30 min x 12/h x 2 = 12',abs($p['labor_cost']-12.0)<1e-6);
+t('plan: materials cost = 4x2.0 + 1x0.2',abs($p['materials_cost']-8.2)<1e-6&&abs($p['cost']-20.2)<1e-6);
+$k=sa_plan(3,1);
+t('kit: nested product multiplied (2 x cup stuff -> variant 10 = 4)',abs(array_values(array_filter($k['items'],function($i){return $i['variant_id']===10;}))[0]['need']-4.0)<1e-9);
+t('plan: shortage detected (box stock 1, kit needs... ok) and cup stock 10',count($k['short'])===0);
+$k2=sa_plan(3,3);
+t('plan: kit x3 -> cups need 12 > stock 10 -> short',count($k2['short'])>=1&&$k2['short'][0]['variant_id']===10);
+
+// --- продажба
+reset_state();
+$u=post('sell',['product_id'=>'1','qty'=>'2','price'=>'12,50','sold_at'=>'2026-12-06','channel'=>'Euforia']);
+t('sale ok redirect',strpos($u,'sa_ok=sold')!==false);
+$s=reset($wpdb->t['sales']);
+t('sale row: revenue 25, cost 20.2, profit 4.8',abs($s->revenue-25)<1e-6&&abs($s->cost_total-20.2)<1e-6&&abs($s->profit-4.8)<1e-6&&$s->status==='ok'&&$s->brand==='Euforia');
+t('stock deducted: cups 10->6, lacquer 3->2',abs($VAR[10]['stock']-6)<1e-6&&abs($VAR[12]['stock']-2)<1e-6);
+t('movements marked as sale with doc ref',count($MOVES)===2&&$MOVES[0][3]==='sale'&&$MOVES[0][4]==='ПР-1');
+t('finance income only (no cost expense by default)',count($FIN)===1&&$FIN[0]['type']==='income'&&abs($FIN[0]['amount']-25)<1e-6&&$FIN[0]['source_ref']==='sale-1'&&$FIN[0]['date']==='2026-12-06');
+t('items stored incl. labour',count($wpdb->t['sale_items'])===3);
+
+reset_state();$OPT['sa_cost_expense']='1';
+post('sell',['product_id'=>'1','qty'=>'1','price'=>'','sold_at'=>'']);
+$s=reset($wpdb->t['sales']);
+t('empty price -> product final price 12.00; empty date -> today',abs($s->unit_price-12)<1e-6&&$s->sold_at==='2026-12-06');
+t('setting on: also cost expense',count($FIN)===2&&$FIN[1]['type']==='expense'&&$FIN[1]['source_ref']==='salecost-1'&&abs($FIN[1]['amount']-10.1)<1e-6&&(int)$s->cost_booked===1);
+
+reset_state();
+$u=post('sell',['product_id'=>'3','qty'=>'3','price'=>'30']);
+t('not enough stock -> refused, nothing written',strpos($u,'sa_err=e_short')!==false&&strpos($u,'miss=')!==false&&!$wpdb->t['sales']&&!$MOVES&&!$FIN);
+$u=post('sell',['product_id'=>'3','qty'=>'3','price'=>'30','allow_short'=>'1']);
+t('allow_short -> sells, deducts only available',strpos($u,'sa_ok=sold')!==false&&abs($VAR[10]['stock'])<1e-6&&abs($VAR[11]['stock'])<1e-6&&count($FIN)===1);
+$items=array_values(array_filter($wpdb->t['sale_items'],function($i){return $i->variant_id==10;}));
+t('allow_short: deducted 10 of needed 12',abs($items[0]->deducted-10)<1e-6&&abs($items[0]->need-12)<1e-6);
+
+reset_state();
+t('empty product refused',strpos(post('sell',['product_id'=>'2','qty'=>'1','price'=>'5']),'e_empty')!==false);
+t('no price anywhere refused',strpos(post('sell',['product_id'=>'2','qty'=>'1']),'e_')!==false);
+t('bad qty refused',strpos(post('sell',['product_id'=>'1','qty'=>'0','price'=>'5']),'e_qty')!==false);
+t('unknown product refused',strpos(post('sell',['product_id'=>'99','qty'=>'1','price'=>'5']),'e_product')!==false);
+t('bad date refused',strpos(post('sell',['product_id'=>'1','qty'=>'1','price'=>'5','sold_at'=>'06.12.2026']),'e_nopast')!==false);
+t('nothing written by refusals',!$wpdb->t['sales']&&!$MOVES&&!$FIN);
+
+reset_state();$MOVE_FAIL=12;
+$u=post('sell',['product_id'=>'1','qty'=>'1','price'=>'12']);
+t('move failure mid-way: rolled back (stock restored, no sale, no finance)',strpos($u,'e_move')!==false&&!$wpdb->t['sales']&&!$FIN&&abs($VAR[10]['stock']-10)<1e-6);
+reset_state();$FIN_FAIL=true;
+$u=post('sell',['product_id'=>'1','qty'=>'1','price'=>'12']);
+t('finance failure: stock returned, sale removed',strpos($u,'e_fin')!==false&&!$wpdb->t['sales']&&!$wpdb->t['sale_items']&&abs($VAR[10]['stock']-10)<1e-6&&abs($VAR[12]['stock']-3)<1e-6);
+
+// --- анулиране
+reset_state();$OPT['sa_cost_expense']='1';
+post('sell',['product_id'=>'1','qty'=>'2','price'=>'12.50']);
+$u=post('void',['sale_id'=>'1']);
+t('void needs confirmation',strpos($u,'e_nosale')!==false&&reset($wpdb->t['sales'])->status==='ok');
+$u=post('void',['sale_id'=>'1','confirm'=>'1']);
+t('void ok: stock restored',strpos($u,'sa_ok=voided')!==false&&abs($VAR[10]['stock']-10)<1e-6&&abs($VAR[12]['stock']-3)<1e-6&&reset($wpdb->t['sales'])->status==='void');
+$cats=array_column($FIN,'category');
+t('void: finance reversal entries (expense revenue + income cost)',in_array('Сторно продажба',$cats,true)&&in_array('Сторно себестойност',$cats,true));
+t('void twice refused',strpos(post('void',['sale_id'=>'1','confirm'=>'1']),'e_already')!==false);
+
+// --- екрани
+reset_state();post('sell',['product_id'=>'1','qty'=>'2','price'=>'12.50']);
+$_GET=['m'=>'2026-12'];ob_start();sa_screen_list();$h=ob_get_clean();
+t('list shows totals and the sale',strpos($h,'Чаша с гравиране')!==false&&strpos($h,'25,00 €')!==false&&strpos($h,'4,80 €')!==false&&strpos($h,'Настройки')!==false);
+$_GET=['m'=>'2026-11'];ob_start();sa_screen_list();$h=ob_get_clean();t('list: other month empty',strpos($h,'Няма продажби')!==false);
+$_GET=['id'=>'1'];ob_start();sa_screen_sale();$h=ob_get_clean();t('detail shows items and void button',strpos($h,'Чаша бяла')!==false&&strpos($h,'Опаковане')!==false&&strpos($h,'Анулирай продажбата')!==false);
+$_GET=[];ob_start();sa_screen_sell();$h=ob_get_clean();t('sell form lists products with price and cost',strpos($h,'Чаша с гравиране')!==false&&strpos($h,'цена 12,00 €')!==false&&strpos($h,'себестойност')!==false);
+$_GET=['product'=>'3','qty'=>'3','sa_err'=>'e_short'];ob_start();sa_screen_sell();$h=ob_get_clean();t('sell form shows shortage list',strpos($h,'Липсват на склад')!==false&&strpos($h,'Чаша бяла')!==false);
+echo "ok=$ok bad=$bad\n";

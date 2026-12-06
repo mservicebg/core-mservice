@@ -1,0 +1,144 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+function sa_get( $key, $default = '' ) {
+	return isset( $_GET[ $key ] ) && is_scalar( $_GET[ $key ] ) ? sanitize_text_field( wp_unslash( $_GET[ $key ] ) ) : $default;
+}
+
+function sa_notice() {
+	if ( ! sa_ready() ) {
+		echo '<div class="mfd-alert mfd-alert-err">Продажбите изискват активни плъгини „Материали“, „Продукция“ и „Финанси“ (Материали 0.9.1+, Продукция 0.6.1+).</div>';
+	}
+	$msgs = sa_messages();
+	foreach ( array( 'sa_ok' => 'ok', 'sa_err' => 'err' ) as $key => $kind ) {
+		$code = sanitize_key( sa_get( $key ) );
+		if ( $code && isset( $msgs[ $code ] ) ) {
+			echo '<div class="mfd-alert ' . ( 'err' === $kind ? 'mfd-alert-err' : 'mm-ok' ) . '" role="status">' . esc_html( $msgs[ $code ] ) . '</div>';
+		}
+	}
+}
+
+function sa_form_open( $action ) {
+	echo '<form method="post" class="mm-form" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="' . esc_attr( $action ) . '">';
+	wp_nonce_field( $action );
+}
+
+function sa_profit_html( $profit ) {
+	return '<span class="' . ( (float) $profit < 0 ? 'sa-neg' : '' ) . '">' . esc_html( sa_money( $profit ) ) . '</span>';
+}
+
+function sa_screen_list() {
+	global $wpdb;
+	sa_notice();
+	echo '<p class="mm-act"><a class="mfd-btn" href="' . esc_url( sa_url( 'sell' ) ) . '">Нова продажба</a></p>';
+	$ym = sa_get( 'm', wp_date( 'Y-m' ) );
+	if ( ! preg_match( '/^\d{4}-\d{2}$/', $ym ) ) {
+		$ym = wp_date( 'Y-m' );
+	}
+	$from = $ym . '-01';
+	$to   = gmdate( 'Y-m-d', strtotime( $from . ' +1 month' ) );
+	echo '<form method="get" class="mm-filter" action="' . esc_url( sa_url( 'list' ) ) . '"><label>Месец<input class="mfd-field" type="month" name="m" value="' . esc_attr( $ym ) . '"></label><button class="mfd-btn" type="submit">Покажи</button></form>';
+	$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . sa_table( 'sales' ) . ' WHERE sold_at >= %s AND sold_at < %s ORDER BY sold_at DESC, id DESC', $from, $to ) );
+	$rev  = 0.0;
+	$cost = 0.0;
+	$n    = 0;
+	foreach ( $rows as $r ) {
+		if ( 'ok' === $r->status ) {
+			$rev  += (float) $r->revenue;
+			$cost += (float) $r->cost_total;
+			$n++;
+		}
+	}
+	$profit = $rev - $cost;
+	echo '<div class="sa-sum"><div>Продажби<b>' . (int) $n . '</b></div><div>Приход<b>' . esc_html( sa_money( $rev ) ) . '</b></div><div>Себестойност<b>' . esc_html( sa_money( $cost ) ) . '</b></div><div>Печалба<b>' . sa_profit_html( $profit ) . '</b></div><div>Марж<b>' . ( $rev > 0 ? esc_html( number_format( $profit / $rev * 100, 0 ) ) . ' %' : '–' ) . '</b></div></div>';
+	if ( ! $rows ) {
+		echo '<div class="mfd-empty"><p>Няма продажби през този месец.</p></div>';
+	} else {
+		echo '<table class="mfd-table mm-table"><thead><tr><th>Дата</th><th>Продукт</th><th>Бранд</th><th class="num">Бр.</th><th class="num">Приход</th><th class="num">Себестойност</th><th class="num">Печалба</th><th>Канал</th><th></th></tr></thead><tbody>';
+		foreach ( $rows as $r ) {
+			$void = 'ok' !== $r->status;
+			echo '<tr' . ( $void ? ' class="sa-void"' : '' ) . '><td>' . esc_html( mysql2date( 'd.m.Y', $r->sold_at ) ) . '</td><td>' . esc_html( $r->product_name ) . ( $void ? ' <span class="mfd-badge">анулирана</span>' : '' ) . '</td><td>' . esc_html( $r->brand ) . '</td>';
+			echo '<td class="num">' . esc_html( sa_qty_fmt( $r->qty ) ) . '</td><td class="num">' . esc_html( sa_money( $r->revenue ) ) . '</td><td class="num">' . esc_html( sa_money( $r->cost_total ) ) . '</td><td class="num">' . sa_profit_html( $r->profit ) . '</td><td>' . esc_html( $r->channel ) . '</td>';
+			echo '<td class="mm-act"><a href="' . esc_url( sa_url( 'sale', array( 'id' => (int) $r->id ) ) ) . '">Детайли</a></td></tr>';
+		}
+		echo '</tbody></table>';
+	}
+	echo '<details class="mfd-details"><summary>Настройки</summary>';
+	sa_form_open( 'sa_settings' );
+	echo '<label class="mm-check"><input type="checkbox" name="cost_expense" value="1"' . checked( sa_cost_as_expense(), true, false ) . '> Записвай и себестойността като РАЗХОД във Финанси при продажба</label>';
+	echo '<p class="mm-hint">ВНИМАНИЕ: материалите вече са записани като разход при покупката (импорт, „Приемане“, „Движение“ с разход). Ако включите това, всяка стойност се брои ДВА пъти в разходите на Финанси и общата печалба там ще е занижена. Печалбата по продажба се вижда тук и без тази отметка. Включете я само ако не записвате покупките като разход.</p>';
+	echo '<button class="mfd-btn" type="submit">Запази</button></form></details>';
+	echo '<p class="mm-hint">Себестойност = вложените материали по средна цена от склада в момента на продажбата + труд. Всички суми са с ДДС (фирмата не е по ДДС).</p>';
+}
+
+function sa_screen_sell() {
+	global $wpdb;
+	sa_notice();
+	if ( ! sa_ready() || ! function_exists( 'pr_table' ) ) {
+		return;
+	}
+	$products = (array) $wpdb->get_results( 'SELECT id, name, brand, final_price FROM ' . pr_table( 'products' ) . ' ORDER BY name' );
+	if ( ! $products ) {
+		echo '<div class="mfd-empty"><p>Още няма готови продукти. Направете ги в „Продукция“.</p></div>';
+		return;
+	}
+	$sel = (int) sa_get( 'product', 0 );
+	$qty = sa_get( 'qty', '1' );
+	if ( 'e_short' === sanitize_key( sa_get( 'sa_err' ) ) && $sel ) {
+		$plan = sa_plan( $sel, (float) str_replace( ',', '.', $qty ) );
+		echo '<div class="mfd-alert mfd-alert-err"><b>Липсват на склад:</b><ul>';
+		foreach ( $plan['short'] as $s ) {
+			echo '<li>' . esc_html( $s['label'] ) . ': нужни ' . esc_html( sa_qty_fmt( $s['need'] ) ) . ', налични ' . esc_html( sa_qty_fmt( $s['stock'] ) ) . '</li>';
+		}
+		echo '</ul>Заприходете ги или маркирайте „Продай и при липса“ (изписва се само наличното).</div>';
+	}
+	sa_form_open( 'sa_sell' );
+	echo '<div class="mm-grid"><label class="mm-wide">Продукт<select class="mfd-field" name="product_id" required><option value="">— изберете —</option>';
+	foreach ( $products as $p ) {
+		$cost = '';
+		if ( function_exists( 'pr_product_breakdown' ) ) {
+			$bd   = pr_product_breakdown( $p->id );
+			$cost = ' · себестойност ' . sa_money( function_exists( 'pr_ceil' ) ? pr_ceil( $bd[1] ) : $bd[1] );
+		}
+		echo '<option value="' . (int) $p->id . '"' . selected( $sel, (int) $p->id, false ) . '>' . esc_html( $p->name . ( '' !== (string) $p->brand ? ' [' . $p->brand . ']' : '' ) . ( null !== $p->final_price ? ' · цена ' . sa_money( $p->final_price ) : '' ) . $cost ) . '</option>';
+	}
+	echo '</select></label>';
+	echo '<label>Количество<input class="mfd-field" name="qty" inputmode="decimal" value="' . esc_attr( $qty ) . '" required></label>';
+	echo '<label>Цена за бройка (с ДДС)<input class="mfd-field" name="price" inputmode="decimal" placeholder="празно = крайна цена на продукта"></label>';
+	echo '<label>Дата<input class="mfd-field" type="date" name="sold_at" value="' . esc_attr( wp_date( 'Y-m-d' ) ) . '"></label>';
+	echo '<label>Канал / клиент<input class="mfd-field" name="channel" maxlength="60" placeholder="напр. Euforia магазин, фирма X"></label>';
+	echo '<label class="mm-wide">Бележка<input class="mfd-field" name="note" maxlength="255"></label></div>';
+	echo '<label class="mm-check"><input type="checkbox" name="allow_short" value="1"> Продай и при липса на склад (изписва се само наличното)</label><br>';
+	echo '<button class="mfd-btn" type="submit">Запиши продажбата</button></form>';
+	echo '<p class="mm-hint">Записът: изписва материалите на продукта от склада (включително от персонализациите и вложените продукти), добавя приход във Финанси и пази себестойността и печалбата към момента на продажбата.</p>';
+}
+
+function sa_screen_sale() {
+	global $wpdb;
+	sa_notice();
+	$id = (int) sa_get( 'id', 0 );
+	$s  = $id ? $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . sa_table( 'sales' ) . ' WHERE id=%d', $id ) ) : null;
+	if ( ! $s ) {
+		echo '<div class="mfd-empty"><p>Продажбата не е намерена.</p></div>';
+		return;
+	}
+	echo '<p><a href="' . esc_url( sa_url( 'list' ) ) . '">← Продажби</a></p>';
+	echo '<h2 class="mm-h2">ПР-' . (int) $s->id . ' · ' . esc_html( $s->product_name ) . ' × ' . esc_html( sa_qty_fmt( $s->qty ) ) . ( 'ok' !== $s->status ? ' <span class="mfd-badge">анулирана</span>' : '' ) . '</h2>';
+	echo '<div class="sa-sum"><div>Дата<b>' . esc_html( mysql2date( 'd.m.Y', $s->sold_at ) ) . '</b></div><div>Приход<b>' . esc_html( sa_money( $s->revenue ) ) . '</b></div><div>Материали<b>' . esc_html( sa_money( $s->materials_cost ) ) . '</b></div><div>Труд<b>' . esc_html( sa_money( $s->labor_cost ) ) . '</b></div><div>Печалба<b>' . sa_profit_html( $s->profit ) . '</b></div></div>';
+	$items = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . sa_table( 'sale_items' ) . ' WHERE sale_id=%d ORDER BY id', $id ) );
+	echo '<table class="mfd-table mm-table"><thead><tr><th>Ред</th><th class="num">Нужно</th><th class="num">Изписано</th><th class="num">Цена/ед.</th><th class="num">Сума</th></tr></thead><tbody>';
+	foreach ( $items as $it ) {
+		$mat = 'mat' === $it->kind;
+		echo '<tr><td>' . esc_html( $it->label ) . ( $mat ? '' : ' <span class="mfd-badge">труд</span>' ) . '</td><td class="num">' . ( $mat ? esc_html( sa_qty_fmt( $it->need ) ) : '–' ) . '</td><td class="num">' . ( $mat ? esc_html( sa_qty_fmt( $it->deducted ) ) : '–' ) . '</td><td class="num">' . ( $mat ? esc_html( number_format( (float) $it->unit_cost, 4, ',', ' ' ) ) : '–' ) . '</td><td class="num">' . esc_html( sa_money( $it->total_cost ) ) . '</td></tr>';
+	}
+	echo '</tbody></table>';
+	if ( '' !== (string) $s->channel || '' !== (string) $s->note ) {
+		echo '<p class="mm-hint">' . esc_html( trim( $s->channel . ' · ' . $s->note, ' ·' ) ) . '</p>';
+	}
+	if ( 'ok' === $s->status ) {
+		sa_form_open( 'sa_void' );
+		echo '<input type="hidden" name="sale_id" value="' . (int) $s->id . '"><label class="mm-check"><input type="checkbox" name="confirm" value="1" required> Потвърждавам анулирането</label><br><button class="mfd-btn mm-danger" type="submit">Анулирай продажбата</button> <span class="mm-hint">Връща изписаните материали на склад и записва сторно във Финанси.</span></form>';
+	}
+}
