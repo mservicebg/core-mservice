@@ -59,47 +59,54 @@ function sa_rollback_moves( array $done, $sale_id ) {
 	}
 }
 
-function sa_handle_sell() {
+/**
+ * Записва продажба (ползва се от формата и от входящите поръчки). Всичко или нищо.
+ *
+ * @param array $a product_id, qty, price (0/празно = крайна цена), sold_at, channel, note, allow_short
+ * @return array array('ok'=>true,'id'=>int) или array('err'=>код,'args'=>array)
+ */
+function sa_create_sale( array $a ) {
 	global $wpdb;
-	sa_guard( 'sa_sell', 'sell' );
-	if ( ! function_exists( 'pr_table' ) ) {
-		sa_back( 'sell', 'e_dep' );
+	if ( ! sa_ready() || ! function_exists( 'pr_table' ) ) {
+		return array( 'err' => 'e_dep', 'args' => array() );
 	}
-	$pid = (int) sa_post( 'product_id', 0 );
+	$pid = (int) ( isset( $a['product_id'] ) ? $a['product_id'] : 0 );
 	$p   = $pid ? $wpdb->get_row( $wpdb->prepare( 'SELECT id, name, brand, final_price FROM ' . pr_table( 'products' ) . ' WHERE id=%d', $pid ) ) : null;
 	if ( ! $p ) {
-		sa_back( 'sell', 'e_product' );
+		return array( 'err' => 'e_product', 'args' => array() );
 	}
-	$qty = sa_num( sa_post( 'qty', '1' ) );
-	if ( null === $qty || $qty <= 0 ) {
-		sa_back( 'sell', 'e_qty', array( 'product' => $pid ) );
+	$qty = isset( $a['qty'] ) ? (float) $a['qty'] : 0.0;
+	if ( $qty <= 0 ) {
+		return array( 'err' => 'e_qty', 'args' => array( 'product' => $pid ) );
 	}
-	$price = sa_num( sa_post( 'price', '' ) );
-	if ( null === $price || $price <= 0 ) {
+	$price = isset( $a['price'] ) ? (float) $a['price'] : 0.0;
+	if ( $price <= 0 ) {
 		$price = null !== $p->final_price ? (float) $p->final_price : 0.0; // празна цена -> „Крайна цена“ на продукта
 	}
 	if ( $price <= 0 ) {
-		sa_back( 'sell', 'e_price', array( 'product' => $pid ) );
+		return array( 'err' => 'e_price', 'args' => array( 'product' => $pid ) );
 	}
-	$date = sanitize_text_field( (string) sa_post( 'sold_at', '' ) );
+	$date = isset( $a['sold_at'] ) ? (string) $a['sold_at'] : '';
 	if ( '' === $date ) {
 		$date = wp_date( 'Y-m-d' );
 	}
 	if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
-		sa_back( 'sell', 'e_nopast', array( 'product' => $pid ) );
+		return array( 'err' => 'e_nopast', 'args' => array( 'product' => $pid ) );
 	}
-	$allow_short = '1' === (string) sa_post( 'allow_short', '0' );
+	$allow_short = ! empty( $a['allow_short'] );
+	$channel     = mb_substr( sanitize_text_field( isset( $a['channel'] ) ? (string) $a['channel'] : '' ), 0, 60 );
+	$note        = mb_substr( sanitize_text_field( isset( $a['note'] ) ? (string) $a['note'] : '' ), 0, 255 );
 
 	$plan = sa_plan( $pid, $qty );
 	if ( ! $plan['items'] ) {
-		sa_back( 'sell', 'e_empty', array( 'product' => $pid ) );
+		return array( 'err' => 'e_empty', 'args' => array( 'product' => $pid ) );
 	}
 	if ( $plan['short'] && ! $allow_short ) {
 		$miss = array();
 		foreach ( $plan['short'] as $s ) {
 			$miss[] = $s['variant_id'];
 		}
-		sa_back( 'sell', 'e_short', array( 'product' => $pid, 'qty' => sa_qty_fmt( $qty ), 'miss' => implode( ',', $miss ) ) );
+		return array( 'err' => 'e_short', 'args' => array( 'product' => $pid, 'qty' => sa_qty_fmt( $qty ), 'miss' => implode( ',', $miss ) ) );
 	}
 
 	$revenue = round( $price * $qty, 2 );
@@ -118,8 +125,8 @@ function sa_handle_sell() {
 			'cost_total'     => number_format( $cost, 4, '.', '' ),
 			'profit'         => number_format( $revenue - $cost, 4, '.', '' ),
 			'sold_at'        => $date,
-			'channel'        => mb_substr( sanitize_text_field( (string) sa_post( 'channel', '' ) ), 0, 60 ),
-			'note'           => mb_substr( sanitize_text_field( (string) sa_post( 'note', '' ) ), 0, 255 ),
+			'channel'        => $channel,
+			'note'           => $note,
 			'status'         => 'ok',
 			'cost_booked'    => sa_cost_as_expense() ? 1 : 0,
 			'user_id'        => get_current_user_id(),
@@ -128,7 +135,7 @@ function sa_handle_sell() {
 	);
 	$sid = (int) $wpdb->insert_id;
 	if ( false === $ok || ! $sid ) {
-		sa_back( 'sell', 'e_move', array( 'product' => $pid ) );
+		return array( 'err' => 'e_move', 'args' => array( 'product' => $pid ) );
 	}
 
 	// 1) изписване от склада (всичко или нищо; при липса само наличното, ако е позволено)
@@ -141,8 +148,9 @@ function sa_handle_sell() {
 				$r = mm_record_movement( $it['variant_id'], 'out', $ded, null, array( 'source' => 'sale', 'doc_ref' => 'ПР-' . $sid, 'note' => mb_substr( $p->name . ' × ' . sa_qty_fmt( $qty ), 0, 255 ) ) );
 				if ( is_wp_error( $r ) ) {
 					sa_rollback_moves( $done, $sid );
+					$wpdb->delete( sa_table( 'sale_items' ), array( 'sale_id' => $sid ) );
 					$wpdb->delete( sa_table( 'sales' ), array( 'id' => $sid ) );
-					sa_back( 'sell', 'e_move', array( 'product' => $pid ) );
+					return array( 'err' => 'e_move', 'args' => array( 'product' => $pid ) );
 				}
 				$done[] = array( 'variant_id' => $it['variant_id'], 'qty' => $ded, 'unit_cost' => $it['unit_cost'] );
 			} else {
@@ -166,15 +174,42 @@ function sa_handle_sell() {
 
 	// 2) приход във Финанси (+ по избор себестойността като разход)
 	$label = $p->name . ' × ' . sa_qty_fmt( $qty );
-	$fin   = mf_record_entry( array( 'type' => 'income', 'amount' => $revenue, 'date' => $date, 'category' => 'Продажби', 'party' => (string) sa_post( 'channel', '' ), 'source' => 'sale', 'source_ref' => 'sale-' . $sid, 'note' => $label ) );
+	$fin   = mf_record_entry( array( 'type' => 'income', 'amount' => $revenue, 'date' => $date, 'category' => 'Продажби', 'party' => $channel, 'source' => 'sale', 'source_ref' => 'sale-' . $sid, 'note' => $label ) );
 	if ( is_wp_error( $fin ) ) {
 		sa_rollback_moves( $done, $sid );
 		$wpdb->delete( sa_table( 'sale_items' ), array( 'sale_id' => $sid ) );
 		$wpdb->delete( sa_table( 'sales' ), array( 'id' => $sid ) );
-		sa_back( 'sell', 'e_fin', array( 'product' => $pid ) );
+		return array( 'err' => 'e_fin', 'args' => array( 'product' => $pid ) );
 	}
 	if ( sa_cost_as_expense() && $cost > 0 ) {
 		mf_record_entry( array( 'type' => 'expense', 'amount' => $cost, 'date' => $date, 'category' => 'Себестойност на продажби', 'source' => 'sale', 'source_ref' => 'salecost-' . $sid, 'note' => $label ) );
+	}
+	return array( 'ok' => true, 'id' => $sid );
+}
+
+function sa_handle_sell() {
+	sa_guard( 'sa_sell', 'sell' );
+	$qty = sa_num( sa_post( 'qty', '1' ) );
+	$pid = (int) sa_post( 'product_id', 0 );
+	if ( ! $pid ) {
+		sa_back( 'sell', 'e_product' );
+	}
+	if ( null === $qty || $qty <= 0 ) {
+		sa_back( 'sell', 'e_qty', array( 'product' => $pid ) );
+	}
+	$r = sa_create_sale(
+		array(
+			'product_id'  => $pid,
+			'qty'         => $qty,
+			'price'       => (float) sa_num( sa_post( 'price', '' ) ),
+			'sold_at'     => sanitize_text_field( (string) sa_post( 'sold_at', '' ) ),
+			'channel'     => (string) sa_post( 'channel', '' ),
+			'note'        => (string) sa_post( 'note', '' ),
+			'allow_short' => '1' === (string) sa_post( 'allow_short', '0' ),
+		)
+	);
+	if ( ! empty( $r['err'] ) ) {
+		sa_back( 'sell', $r['err'], $r['args'] );
 	}
 	sa_back( 'list', 'sold' );
 }

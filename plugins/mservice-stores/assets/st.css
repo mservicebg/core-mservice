@@ -1,0 +1,30 @@
+.mm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-bottom:16px}
+.mm-grid label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
+.mm-grid .mm-wide{grid-column:1/-1}
+.mm-filter{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:18px}
+.mm-filter .mfd-field{width:auto;min-width:160px}
+.mm-check{display:flex;gap:6px;align-items:center}
+.mm-alt,.mfd-btn.mm-alt{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+.mm-ok{background:#e6f4ea;color:#1e6b34;padding:12px 14px;border-radius:8px;margin:16px 0}
+@media (prefers-color-scheme:dark){.mm-ok{background:#16301f;color:#7fd39a}}
+.mfd-table th.num,.mfd-table td.num{text-align:right;white-space:nowrap}
+.mm-table{display:block;overflow-x:auto}
+.mm-act a{margin-right:8px;white-space:nowrap}
+.mm-hint{color:var(--mute);font-size:13px}
+.mm-h2{font-size:17px;margin:28px 0 12px}
+.mm-table a,.mm-act a:not(.mfd-btn),.mfd-alert a,.mm-hint a,.mfd-details a{color:var(--acc)}
+.mm-act a.mfd-btn,.mm-act a.mfd-btn:visited{color:var(--acc-ink)}.mm-act a.mfd-btn.mm-alt,.mm-act a.mfd-btn.mm-alt:visited{color:var(--acc)}
+.mm-danger,.mfd-btn.mm-danger{background:#b3261e;color:#fff}
+@media (prefers-color-scheme:dark){.mm-danger,.mfd-btn.mm-danger{background:#ff8a80;color:#1a0b0a}}
+.sa-sum{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:0 0 20px}
+.sa-sum div{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.sa-sum b{display:block;font-size:19px}
+.sa-neg{color:#b3261e}
+@media (prefers-color-scheme:dark){.sa-neg{color:#ff8a80}}
+tr.sa-void td{opacity:.55;text-decoration:line-through}
+.st-chip{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
+.st-chip.ok{background:#e6f4ea;color:#1e6b34;border-color:transparent}
+.st-chip.warn{background:#fff4e0;color:#8a5200;border-color:transparent}
+.st-chip.bad{background:#fde7e5;color:#b3261e;border-color:transparent}
+@media (prefers-color-scheme:dark){.st-chip.ok{background:#16301f;color:#7fd39a}.st-chip.warn{background:#3a2a10;color:#f0b866}.st-chip.bad{background:#3a1512;color:#ff8a80}}
+.st-meta{color:var(--mute);font-size:13px}
