@@ -134,6 +134,7 @@ post('ignore',['id'=>$oid]);t('ignore sets state',$wpdb->t['orders'][$oid]->stat
 $wpdb->t['orders'][$oid]->state='new';
 
 // --- екрани
+ob_start();st_screen_stores();$h0=ob_get_clean();t('stores screen shows store number and exact webhook url',strpos($h0,'Номер 1')!==false&&strpos($h0,'/wp-json/mservice-stores/v1/hook/1')!==false);
 ob_start();st_screen_stores();$h=ob_get_clean();t('stores screen: no keys shown, has actions',strpos($h,'Euforia')!==false&&strpos($h,'cs_bbb')===false&&strpos($h,'ck_aaa')===false&&strpos($h,'Свържи (webhook)')!==false);
 $_GET=[];ob_start();st_screen_inbox();$h=ob_get_clean();t('inbox lists new orders',strpos($h,'1001')!==false||strpos($h,'1002')!==false);
 $wpdb->t['orders'][$oid]->state='new';$wpdb->t['orders'][$oid]->done='{}';
