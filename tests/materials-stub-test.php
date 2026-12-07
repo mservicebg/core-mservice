@@ -72,7 +72,7 @@ t('code basic', mm_unique_code('Химикали',[])==='ХИМ'); t('code taken
 t('code taken twice', mm_unique_code('Химикали',['ХИМ','ХИМИ'])==='ХИМИК'); t('code short name', mm_unique_code('Аб',['АБ'])==='АБ2');
 t('code empty name', mm_unique_code('!!!',[])==='КАТ'); t('code latin', mm_unique_code('Cups',[])==='CUP');
 // регистрация
-$m=mm_register_module([]); t('module reg', $m[0]['slug']==='materials' && count($m[0]['screens'])===14);
+$m=mm_register_module([]); t('module reg', $m[0]['slug']==='materials' && count($m[0]['screens'])===15);
 foreach($m[0]['screens'] as $s){ t('callable '.$s['slug'], is_callable($s['callback'])); }
 
 // екрани с празни и със запълнени данни
