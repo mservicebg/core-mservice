@@ -109,7 +109,7 @@ function mm_handle_receive() {
 	$bad  = 0;
 	$sum  = 0.0;
 	foreach ( $lines as $vid => $qc ) {
-		$r = mm_record_movement( $vid, 'in', $qc[0], $qc[1], array( 'source' => 'scan', 'doc_ref' => $doc, 'note' => 'Приемане със сканиране' ) );
+		$r = mm_record_movement( $vid, 'in', $qc[0], $qc[1], array( 'source' => 'scan', 'doc_ref' => $doc, 'note' => 'Приемане със сканиране #' . $token ) );
 		if ( is_wp_error( $r ) ) {
 			$bad++;
 			continue;

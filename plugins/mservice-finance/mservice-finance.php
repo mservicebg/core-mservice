@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Finance
  * Description: Прост регистър на разходи и приходи за Mservice Frontdesk. Другите модули записват в него през mf_record_entry(). Не е счетоводство и не издава фактури.
- * Version: 0.1.1
+ * Version: 0.2.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MF_VERSION', '0.1.1' );
+define( 'MF_VERSION', '0.2.0' );
 define( 'MF_DB_VERSION', '1' );
 
 register_activation_hook( __FILE__, 'mf_install' );
@@ -20,6 +20,7 @@ add_action( 'plugins_loaded', 'mf_maybe_upgrade' );
 add_filter( 'mfd_modules', 'mf_register_module' );
 add_filter( 'mfd_dashboard_cards', 'mf_dashboard_cards' );
 add_action( 'admin_post_mf_add', 'mf_handle_add' );
+add_action( 'admin_post_mf_delete', 'mf_handle_delete' );
 
 function mf_table() {
 	global $wpdb;
@@ -133,6 +134,7 @@ function mf_register_module( $modules ) {
 		'screens' => array(
 			array( 'slug' => 'list', 'title' => 'Приходи и разходи', 'callback' => 'mf_screen_list', 'capability' => 'manage_options' ),
 			array( 'slug' => 'add', 'title' => 'Нов запис', 'callback' => 'mf_screen_add', 'capability' => 'manage_options' ),
+			array( 'slug' => 'delete', 'title' => 'Изтриване на запис', 'callback' => 'mf_screen_delete', 'capability' => 'manage_options', 'menu' => false ),
 		),
 	);
 	return $modules;
@@ -161,7 +163,12 @@ function mf_screen_list() {
 		echo '<div class="mfd-alert" role="status">Записано.</div>';
 	}
 	if ( ! empty( $_GET['mf_err'] ) ) {
-		echo '<div class="mfd-alert mfd-alert-err" role="status">Невалидни данни: проверете сума и дата.</div>';
+		$m = mf_messages();
+		$c = sanitize_key( wp_unslash( $_GET['mf_err'] ) );
+		echo '<div class="mfd-alert mfd-alert-err" role="status">' . esc_html( isset( $m[ $c ] ) ? $m[ $c ] : 'Невалидни данни: проверете сума и дата.' ) . '</div>';
+	}
+	if ( ! empty( $_GET['mf_del'] ) ) {
+		echo '<div class="mfd-alert" role="status">Записът е изтрит' . ( ! empty( $_GET['mf_fx'] ) ? '. ' . esc_html( sanitize_text_field( wp_unslash( $_GET['mf_fx'] ) ) ) : '.' ) . '</div>';
 	}
 	$months = (array) $wpdb->get_results( "SELECT DATE_FORMAT(entry_date,'%Y-%m') AS ym, type, SUM(amount) AS s FROM $t GROUP BY ym, type ORDER BY ym DESC LIMIT 36" );
 	$by     = array();
@@ -181,11 +188,108 @@ function mf_screen_list() {
 	echo '</tbody></table>';
 	$rows  = (array) $wpdb->get_results( "SELECT * FROM $t ORDER BY entry_date DESC, id DESC LIMIT 200" );
 	$types = array( 'income' => 'Приход', 'expense' => 'Разход' );
-	echo '<h2 class="mm-h2">Последни записи</h2><table class="mfd-table"><thead><tr><th>Дата</th><th>Вид</th><th>Категория</th><th>Контрагент</th><th>Документ / бележка</th><th class="num">Сума</th></tr></thead><tbody>';
+	echo '<h2 class="mm-h2">Последни записи</h2><table class="mfd-table"><thead><tr><th>Дата</th><th>Вид</th><th>Категория</th><th>Контрагент</th><th>Документ / бележка</th><th class="num">Сума</th><th></th></tr></thead><tbody>';
 	foreach ( $rows as $r ) {
-		echo '<tr><td>' . esc_html( mysql2date( 'd.m.Y', $r->entry_date ) ) . '</td><td>' . esc_html( $types[ $r->type ] ?? $r->type ) . '</td><td>' . esc_html( $r->category ) . '</td><td>' . esc_html( $r->party ) . '</td><td>' . esc_html( trim( $r->source_ref . ' ' . $r->note ) ) . '</td><td class="num">' . esc_html( mf_money( $r->amount ) ) . '</td></tr>';
+		echo '<tr><td>' . esc_html( mysql2date( 'd.m.Y', $r->entry_date ) ) . '</td><td>' . esc_html( $types[ $r->type ] ?? $r->type ) . '</td><td>' . esc_html( $r->category ) . '</td><td>' . esc_html( $r->party ) . '</td><td>' . esc_html( trim( $r->source_ref . ' ' . $r->note ) ) . '</td><td class="num">' . esc_html( mf_money( $r->amount ) ) . '</td><td><a href="' . esc_url( mf_url( 'delete', array( 'mf_id' => (int) $r->id ) ) ) . '">Изтрий</a></td></tr>';
 	}
 	echo '</tbody></table>';
+}
+
+function mf_messages() {
+	return array(
+		'e_sale'   => 'Записът е от продажба. Анулирай продажбата от „Продажби“: така се връщат и наличностите, и парите.',
+		'e_gone'   => 'Записът не е намерен.',
+		'e_fx'     => 'Свързаните материали не можаха да се изтрият. Нищо не е променено.',
+		'e_confirm' => 'Потвърди изтриването с отметката.',
+	);
+}
+
+function mf_get_entry( $id ) {
+	global $wpdb;
+	return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . mf_table() . ' WHERE id=%d', (int) $id ) );
+}
+
+function mf_screen_delete() {
+	if ( ! empty( $_GET['mf_err'] ) ) {
+		$m = mf_messages();
+		$c = sanitize_key( wp_unslash( $_GET['mf_err'] ) );
+		if ( isset( $m[ $c ] ) ) {
+			echo '<div class="mfd-alert mfd-alert-err" role="status">' . esc_html( $m[ $c ] ) . '</div>';
+		}
+	}
+	$e = mf_get_entry( isset( $_GET['mf_id'] ) ? (int) $_GET['mf_id'] : 0 );
+	if ( ! $e ) {
+		echo '<div class="mfd-alert mfd-alert-err">Записът не е намерен.</div>';
+		return;
+	}
+	$types = array( 'income' => 'Приход', 'expense' => 'Разход' );
+	echo '<h2 class="mm-h2">Изтриване на запис</h2>';
+	echo '<table class="mfd-table"><tbody>';
+	echo '<tr><th>Дата</th><td>' . esc_html( mysql2date( 'd.m.Y', $e->entry_date ) ) . '</td></tr>';
+	echo '<tr><th>Вид</th><td>' . esc_html( $types[ $e->type ] ?? $e->type ) . ' · ' . esc_html( $e->category ) . '</td></tr>';
+	echo '<tr><th>Контрагент</th><td>' . esc_html( $e->party ) . '</td></tr>';
+	echo '<tr><th>Документ / бележка</th><td>' . esc_html( trim( $e->source_ref . ' ' . $e->note ) ) . '</td></tr>';
+	echo '<tr><th>Сума</th><td>' . esc_html( mf_money( $e->amount ) ) . '</td></tr></tbody></table>';
+	if ( 'sale' === $e->source ) {
+		echo '<div class="mfd-alert mfd-alert-err">' . esc_html( mf_messages()['e_sale'] ) . '</div>';
+		return;
+	}
+	$fx = (array) apply_filters( 'mf_entry_delete_preview', array(), $e );
+	echo '<h3 class="mm-h2">Какво ще се случи</h3><ul>';
+	echo '<li>Записът се изтрива от Финанси.</li>';
+	foreach ( $fx as $line ) {
+		echo '<li>' . esc_html( $line ) . '</li>';
+	}
+	echo '</ul>';
+	echo '<form method="post" class="mm-form" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="mf_delete"><input type="hidden" name="mf_id" value="' . (int) $e->id . '">';
+	wp_nonce_field( 'mf_delete' );
+	if ( $fx ) {
+		echo '<label class="mm-check"><input type="checkbox" name="with_stock" value="1" checked> Изтрий и свързаните движения и материали (необратимо)</label>';
+	}
+	echo '<label class="mm-check"><input type="checkbox" name="confirm" value="1"> Разбирам, че това е необратимо</label>';
+	echo '<p><button class="mfd-btn mm-danger" type="submit">Изтрий</button> <a class="mfd-btn mm-alt" href="' . esc_url( mf_url( 'list' ) ) . '">Отказ</a></p></form>';
+}
+
+/**
+ * Изтрива запис. Модулите (Материали) се закачат през mf_entry_delete_preview (текст) и mf_entry_delete_run (изпълнение).
+ */
+function mf_handle_delete() {
+	if ( ! is_user_logged_in() || ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Нямате право.', '', array( 'response' => 403 ) );
+	}
+	check_admin_referer( 'mf_delete' );
+	global $wpdb;
+	$id = isset( $_POST['mf_id'] ) ? (int) $_POST['mf_id'] : 0;
+	$e  = mf_get_entry( $id );
+	if ( ! $e ) {
+		wp_safe_redirect( mf_url( 'list', array( 'mf_err' => 'e_gone' ) ) );
+		exit;
+	}
+	if ( 'sale' === $e->source ) {
+		wp_safe_redirect( mf_url( 'list', array( 'mf_err' => 'e_sale' ) ) );
+		exit;
+	}
+	if ( '1' !== ( isset( $_POST['confirm'] ) ? (string) wp_unslash( $_POST['confirm'] ) : '' ) ) {
+		wp_safe_redirect( mf_url( 'delete', array( 'mf_id' => $id, 'mf_err' => 'e_confirm' ) ) );
+		exit;
+	}
+	$with = '1' === ( isset( $_POST['with_stock'] ) ? (string) wp_unslash( $_POST['with_stock'] ) : '' );
+	$fx   = '';
+	if ( $with ) {
+		$r = apply_filters( 'mf_entry_delete_run', null, $e );
+		if ( is_wp_error( $r ) ) {
+			wp_safe_redirect( mf_url( 'list', array( 'mf_err' => 'e_fx' ) ) );
+			exit;
+		}
+		$fx = is_string( $r ) ? $r : '';
+	}
+	$wpdb->delete( mf_table(), array( 'id' => $id ), array( '%d' ) );
+	$args = array( 'mf_del' => 1 );
+	if ( '' !== $fx ) {
+		$args['mf_fx'] = $fx;
+	}
+	wp_safe_redirect( mf_url( 'list', $args ) );
+	exit;
 }
 
 function mf_screen_add() {

@@ -34,3 +34,26 @@ tr.mm-low td{background:var(--err-bg)}
 .mm-cam-overlay{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
 .mm-cam-overlay video{max-width:100%;max-height:70vh;border-radius:10px;background:#000}.mm-cam-overlay .mm-cam-msg{color:#fff;text-align:center}
 .mm-rcv-qty{width:90px}.mm-rcv-cost{width:100px}
+
+/* Списък на материали: по-подредена таблица */
+.mm-list{border-collapse:separate;border-spacing:0}
+.mm-list th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);white-space:nowrap}
+.mm-list td{vertical-align:middle;padding-top:12px;padding-bottom:12px}
+.mm-list .mm-c-pick{width:28px;padding-right:0}
+.mm-list .mm-c-ph{width:60px;padding-right:4px}
+.mm-list .mm-c-name{min-width:240px}
+.mm-title{font-weight:600;line-height:1.3}
+.mm-var{display:inline-block;margin-left:4px;padding:1px 8px;border-radius:999px;background:var(--line);font-size:12px;font-weight:500;color:var(--mute)}
+.mm-meta{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:4px;font-size:12.5px;color:var(--mute)}
+.mm-meta span:not(.mfd-badge)+span:not(.mfd-badge):before{content:"·";margin-right:10px}
+.mm-c-qty strong{font-size:16px}
+.mm-unit{color:var(--mute);font-size:12px}
+.mm-lowtag{color:#b3261e;font-weight:600}
+@media (prefers-color-scheme:dark){.mm-lowtag{color:#ff8a80}}
+.mm-c-act{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:210px;max-width:290px}
+.mm-pill,.mm-act a.mm-pill{display:inline-block;margin:0;padding:4px 11px;border:1px solid var(--line);border-radius:999px;font-size:13px;text-decoration:none;white-space:nowrap;color:var(--acc)}
+.mm-pill:hover{border-color:var(--acc)}
+.mm-pill-main,.mm-act a.mm-pill-main{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.mm-act a.mm-pill-main:visited{color:var(--acc-ink)}
+.mm-c-act .ml-btn,.mm-c-act button{font-size:13px}
+@media (max-width:760px){.mm-list .mm-c-name{min-width:170px}.mm-c-act{min-width:150px}}

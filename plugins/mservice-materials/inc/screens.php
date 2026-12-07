@@ -158,42 +158,54 @@ function mm_render_list( $kind ) {
 		echo '<p class="mm-act">' . ml_batch_button( 'mm' ) . '</p>';
 	}
 	$where = ( ! $svc_list && function_exists( 'wh_places_text_map' ) ) ? wh_places_text_map( wp_list_pluck( $rows, 'id' ) ) : array();
-	echo '<table class="mfd-table mm-table"><thead><tr><th></th><th>Материал</th><th>SKU</th><th>Категория</th><th>Доставчик</th><th class="num">Остатък</th><th class="num">Минимум</th><th class="num">Цена/ед.</th><th>' . ( function_exists( 'ml_pick_all' ) ? ml_pick_all( 'mm' ) : '' ) . '</th></tr></thead><tbody>';
+	echo '<table class="mfd-table mm-table mm-list"><thead><tr><th class="mm-c-pick">' . ( function_exists( 'ml_pick_all' ) ? ml_pick_all( 'mm' ) : '' ) . '</th><th class="mm-c-ph"></th><th>Материал</th><th class="num">Остатък</th><th class="num">Цена/ед.</th><th>Действия</th></tr></thead><tbody>';
 	foreach ( $rows as $r ) {
 		$low  = 'stock' === $r->kind && (float) $r->min_qty > 0 && (float) $r->stock_qty < (float) $r->min_qty;
 		$cost = mm_variant_unit_cost( $r );
 		$name = $r->mname . ( '' !== $r->label ? ' · ' . $r->label : '' );
+		$svc  = 'service' === $r->kind;
+		$lbl  = array( 'title' => $r->mname, 'sub' => $r->label, 'text' => '', 'code' => 'MM' . str_pad( (string) (int) $r->id, 6, '0', STR_PAD_LEFT ) );
 		echo '<tr' . ( $low ? ' class="mm-low"' : '' ) . '>';
-		echo '<td>' . mm_thumb( $r->photo_id ? $r->photo_id : $r->mphoto, $name ) . '</td>';
-		echo '<td>' . esc_html( $name );
+		echo '<td class="mm-c-pick">' . ( $admin && ! $svc && function_exists( 'ml_pick' ) ? ml_pick( $lbl, 'mm' ) : '' ) . '</td>';
+		echo '<td class="mm-c-ph">' . mm_thumb( $r->photo_id ? $r->photo_id : $r->mphoto, $name ) . '</td>';
+		echo '<td class="mm-c-name"><div class="mm-title">' . esc_html( $r->mname ) . ( '' !== $r->label ? ' <span class="mm-var">' . esc_html( $r->label ) . '</span>' : '' ) . '</div>';
+		echo '<div class="mm-meta"><span class="mfd-badge">' . esc_html( $r->sku ) . '</span>';
+		if ( '' !== (string) $r->cname ) {
+			echo '<span>' . esc_html( (string) $r->cname ) . '</span>';
+		}
+		if ( '' !== (string) $r->sname ) {
+			echo '<span>' . esc_html( (string) $r->sname ) . '</span>';
+		}
+		echo '</div>';
 		if ( ! $svc_list && function_exists( 'wh_places_text_map' ) ) {
 			echo '<div class="mm-hint">' . ( isset( $where[ (int) $r->id ] ) ? 'В склад: ' . esc_html( implode( '; ', $where[ (int) $r->id ] ) ) : 'Не е разположен в склад' ) . '</div>';
 		}
 		echo '</td>';
-		echo '<td><span class="mfd-badge">' . esc_html( $r->sku ) . '</span></td>';
-		echo '<td>' . esc_html( (string) $r->cname ) . '</td><td>' . esc_html( (string) $r->sname ) . '</td>';
-		$svc = 'service' === $r->kind;
-		echo '<td class="num">' . ( $svc ? '<span class="mfd-badge">услуга</span>' : esc_html( mm_qty_fmt( $r->stock_qty ) . ' ' . $r->base_unit ) ) . '</td>';
-		echo '<td class="num">' . ( ! $svc && (float) $r->min_qty > 0 ? esc_html( mm_qty_fmt( $r->min_qty ) ) : '–' ) . '</td>';
-		echo '<td class="num">' . ( $cost > 0 ? esc_html( mm_cost_fmt( $cost ) ) : '–' ) . '</td>';
-		echo '<td class="mm-act">';
-		if ( $admin && ! $svc ) {
-			echo '<a href="' . esc_url( mm_url( 'move', array( 'mm_variant' => $r->id ) ) ) . '">Движение</a> ';
-			if ( function_exists( 'wh_url' ) ) {
-				echo '<a href="' . esc_url( wh_url( 'place', array( 'mm_variant' => $r->id ) ) ) . '">В склад</a> ';
+		if ( $svc ) {
+			echo '<td class="num"><span class="mfd-badge">услуга</span></td>';
+		} else {
+			echo '<td class="num mm-c-qty"><strong>' . esc_html( mm_qty_fmt( $r->stock_qty ) ) . '</strong> <span class="mm-unit">' . esc_html( $r->base_unit ) . '</span>';
+			if ( (float) $r->min_qty > 0 ) {
+				echo '<div class="mm-hint">' . ( $low ? '<span class="mm-lowtag">под минимума</span> ' : '' ) . 'мин. ' . esc_html( mm_qty_fmt( $r->min_qty ) ) . '</div>';
 			}
+			echo '</td>';
 		}
-		if ( $admin && ! $svc && function_exists( 'ml_pick' ) ) {
-			echo ml_pick( array( 'title' => $r->mname, 'sub' => $r->label, 'text' => '', 'code' => 'MM' . str_pad( (string) (int) $r->id, 6, '0', STR_PAD_LEFT ) ), 'mm' ) . ' ';
-		}
-		if ( $admin && ! $svc && function_exists( 'ml_button' ) ) {
-			echo ml_button( array( 'title' => $r->mname, 'sub' => $r->label, 'text' => '', 'code' => 'MM' . str_pad( (string) (int) $r->id, 6, '0', STR_PAD_LEFT ) ) ) . ' ';
+		echo '<td class="num">' . ( $cost > 0 ? esc_html( mm_cost_fmt( $cost ) ) : '–' ) . '</td>';
+		echo '<td class="mm-act mm-c-act">';
+		if ( $admin && ! $svc ) {
+			echo '<a class="mm-pill mm-pill-main" href="' . esc_url( mm_url( 'move', array( 'mm_variant' => $r->id ) ) ) . '">Движение</a>';
 		}
 		if ( ! $svc ) {
-			echo '<a href="' . esc_url( mm_url( 'history', array( 'mm_variant' => $r->id ) ) ) . '">История</a>';
+			echo '<a class="mm-pill" href="' . esc_url( mm_url( 'history', array( 'mm_variant' => $r->id ) ) ) . '">История</a>';
 		}
 		if ( $admin ) {
-			echo ' <a href="' . esc_url( mm_url( 'edit', array( 'mm_id' => $r->material_id ) ) ) . '">Редакция</a>';
+			echo '<a class="mm-pill" href="' . esc_url( mm_url( 'edit', array( 'mm_id' => $r->material_id ) ) ) . '">Редакция</a>';
+		}
+		if ( $admin && ! $svc && function_exists( 'wh_url' ) ) {
+			echo '<a class="mm-pill" href="' . esc_url( wh_url( 'place', array( 'mm_variant' => $r->id ) ) ) . '">В склад</a>';
+		}
+		if ( $admin && ! $svc && function_exists( 'ml_button' ) ) {
+			echo ml_button( $lbl );
 		}
 		echo '</td></tr>';
 	}
