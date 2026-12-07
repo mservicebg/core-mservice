@@ -365,13 +365,13 @@ function mm_screen_history() {
 		echo '<div class="mfd-empty"><p>Още няма движения.</p></div>';
 		return;
 	}
-	$types = array( 'in' => 'Вход', 'out' => 'Изход', 'adjust' => 'Корекция' );
+	$types = array( 'in' => 'Вход', 'out' => 'Изход', 'adjust' => 'Корекция', 'scrap' => 'Бракуване' );
 	echo '<table class="mfd-table mm-table"><thead><tr><th>Дата</th><th>Материал</th><th>SKU</th><th>Вид</th><th class="num">Промяна</th><th class="num">Остатък след</th><th>Документ / бележка</th><th>Потребител</th></tr></thead><tbody>';
 	foreach ( $rows as $r ) {
 		$name = $r->mname . ( '' !== $r->label ? ' · ' . $r->label : '' );
 		$d    = (float) $r->qty;
 		echo '<tr><td>' . esc_html( mysql2date( 'd.m.Y H:i', $r->created_at ) ) . '</td><td>' . esc_html( $name ) . '</td>';
-		echo '<td><span class="mfd-badge">' . esc_html( $r->sku ) . '</span></td><td>' . esc_html( isset( $types[ $r->type ] ) ? $types[ $r->type ] : $r->type ) . '</td>';
+		echo '<td><span class="mfd-badge">' . esc_html( $r->sku ) . '</span></td><td>' . esc_html( ( 'out' === $r->type && 'scrap' === $r->source ) ? $types['scrap'] : ( isset( $types[ $r->type ] ) ? $types[ $r->type ] : $r->type ) ) . '</td>';
 		echo '<td class="num">' . ( $d > 0 ? '+' : '' ) . esc_html( mm_qty_fmt( $d ) . ' ' . $r->base_unit ) . '</td>';
 		echo '<td class="num">' . esc_html( mm_qty_fmt( $r->qty_after ) ) . '</td>';
 		echo '<td>' . esc_html( trim( $r->doc_ref . ' ' . $r->note ) ) . '</td><td>' . esc_html( (string) $r->uname ) . '</td></tr>';

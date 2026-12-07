@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Materials
  * Description: Материали и склад за Mservice Frontdesk: категории, доставчици, варианти, SKU, движения, инвентаризация.
- * Version: 0.9.11
+ * Version: 0.10.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MM_VERSION', '0.9.11' );
+define( 'MM_VERSION', '0.10.0' );
 define( 'MM_DB_VERSION', '6' );
 define( 'MM_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MM_URI', plugin_dir_url( __FILE__ ) );
@@ -32,6 +32,7 @@ require_once MM_DIR . 'inc/import-js.php';
 require_once MM_DIR . 'inc/import.php';
 require_once MM_DIR . 'inc/receive.php';
 require_once MM_DIR . 'inc/finance-link.php';
+require_once MM_DIR . 'inc/scrap.php';
 
 register_activation_hook( __FILE__, 'mm_install' );
 add_action( 'plugins_loaded', 'mm_maybe_upgrade' );
@@ -55,6 +56,7 @@ function mm_register_module( $modules ) {
 			array( 'slug' => 'history', 'title' => 'История', 'callback' => 'mm_screen_history' ),
 			array( 'slug' => 'print', 'title' => 'Печатен материал', 'callback' => 'mm_screen_print', 'capability' => 'manage_options' ),
 			array( 'slug' => 'edit', 'title' => 'Материал', 'callback' => 'mm_screen_edit', 'capability' => 'manage_options' ),
+			array( 'slug' => 'scrap', 'title' => 'Бракувай', 'callback' => 'mm_screen_scrap', 'capability' => 'manage_options' ),
 			array( 'slug' => 'count', 'title' => 'Инвентаризация', 'callback' => 'mm_screen_count', 'capability' => 'manage_options' ),
 			array( 'slug' => 'value', 'title' => 'Стойност на склада', 'callback' => 'mm_screen_value', 'capability' => 'manage_options' ),
 			array( 'slug' => 'suppliers', 'title' => 'Доставчици', 'callback' => 'mm_screen_suppliers', 'capability' => 'manage_options' ),
