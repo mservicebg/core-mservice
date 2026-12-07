@@ -51,6 +51,9 @@ final class MM_Maxpen_PDF {
   $text=preg_replace('~^\h*(?:\d{1,4}[./-]\d{1,2}[./-]\d{1,4}\s*,?\h*\d{1,2}:\d{2}(?:\h*[AP]M)?\h*)?(?:Поръчки\h*::\h*Информация за поръчка)?\h*$~miu','',$text);
   $text=preg_replace('~^\h*https?://(?:www\.)?max-pen\.com/[^\s]+(?:\h+\d+\h*/\h*\d+)?\h*$~miu','',$text);
   $text=preg_replace('~^\h*\d+\s*/\s*\d+\h*$~mu','',$text);
+  // Долен колонтитул на сайта („© 2004-2026 …“, „© pkarolev“): при последната позиция на страница PDF-ът понякога
+  // го вмъква преди последната сума на реда, което къса четирите цени. Редове, започващи с ©, не са данни.
+  $text=preg_replace('~^\h*©[^\r\n]*$~mu','',$text);
   $text=preg_replace('/€\s+([0-9.,]+)/u','€$1',$text);
   return $text;
  }
@@ -80,7 +83,7 @@ final class MM_Maxpen_PDF {
     $block=trim(preg_replace('/\s+/u',' ',$block));
     if(preg_match($p,$block,$a)){[$all,$color,$listed,$q,$discount,$vat,$total]=$a;}
     elseif(preg_match($p2,$block,$a)){[$all,$color,$q,$listed,$discount,$vat,$total]=$a;}
-    else throw new RuntimeException('Непълна позиция '.$h[2][0].' ('.($i+1).'/'.$n.'): липсват количество или четирите ценови полета.');
+    else throw new RuntimeException('Непълна позиция '.$h[2][0].' ('.($i+1).'/'.$n.'): липсват количество или четирите ценови полета. Прочетено: «'.mb_substr($block,0,150).'»');
     $q=(int)$q;$code=$h[2][0];$total=(float)str_replace(',','.',$total);
     if($q<1||$total<=0||isset($seen[$code]))throw new RuntimeException('Невалидна или повторена позиция '.$code.'.');
     // Gross line total is authoritative: displayed unit prices and discounts

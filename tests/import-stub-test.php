@@ -82,6 +82,10 @@ $st=mm_import_state($tok); t('state rows',count($st['data']['rows'])===11); t('d
 // преглед
 ob_start(); $_GET=['mm_tok'=>$tok]; mm_screen_import(); $h=ob_get_clean(); t('preview has select controls',strpos($h,'data-imp-all')!==false&&strpos($h,'data-imp-grp')!==false&&strpos($h,'mm-imp-sum')!==false&&strpos($h,'data-total=')!==false&&strpos($h,'mmImpInit')!==false);
 t('name not hard-required in HTML',strpos($h,'data-need-name="1"')!==false&&!preg_match('/name="name\[\d+\]"[^>]*\brequired\b/',$h)); t('card-toggle js',strpos($h,'mm-card-off')!==false||strpos($h,'data-need-name')!==false);
+// Макс Пен, формат „Код:“: колонтитул (©) между цените на последния ред не трябва да къса позицията (native четец без pdftotext)
+$mpt="ПОРЪЧКА #42046\nAB-1\nКод: 111\nЦвят: ЧЕРЕН\n€1.00\n2\n€0.25\n€0.30\n€1.80\nAB-2\nКод: 222\nЦвят: БЯЛ\n€1.00\n2\n€0.25\n€0.30\n\n© 2004-2026 МАКС ПЕН ИНТЕРНЕШЪНЪЛ ЕООД. Изработка и поддръжка —\n© pkarolev\n€1.80\nМеждинна сума: €3.60\nОбщо: €3.60\n";
+try{$mr=MM_Maxpen_PDF::parse($mpt);t('maxpen footer between prices',count($mr['rows'])===2&&abs($mr['sum']-3.6)<1e-9&&$mr['rows'][1]['qty']===2);}catch(Throwable $e){t('maxpen footer between prices: '.$e->getMessage(),false);}
+$mbad=str_replace("€1.80\nМеждинна","\nМеждинна",$mpt);try{MM_Maxpen_PDF::parse($mbad);t('missing total still fails',false);}catch(Throwable $e){t('missing total still fails with diagnostics',strpos($e->getMessage(),'Прочетено:')!==false);}
 t('preview models',substr_count($h,'→ нов материал')===8); t('preview thumbs',substr_count($h,'data:image/png')===11); t('preview no write',count($wpdb->t['materials'])===0&&count($wpdb->t['mf_entries'])===0);
 t('preview 0.50104',strpos($h,'0,50')!==false);
 // без име/категория -> спира преди записа
