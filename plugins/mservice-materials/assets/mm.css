@@ -57,3 +57,11 @@ tr.mm-low td{background:var(--err-bg)}
 .mm-act a.mm-pill-main:visited{color:var(--acc-ink)}
 .mm-c-act .ml-btn,.mm-c-act button{font-size:13px}
 @media (max-width:760px){.mm-list .mm-c-name{min-width:170px}.mm-c-act{min-width:150px}}
+/* 0.9.6: четлив бутон „Движение“ (темата боядисва връзките със същия цвят като фона) и таблица на цял екран */
+.mfd-content .mm-list a.mm-pill-main,.mfd-content .mm-list a.mm-pill-main:visited,.mfd-content .mm-list a.mm-pill-main:hover{color:var(--acc-ink)!important;background:var(--acc);font-weight:600}
+.mfd-content .mm-list a.mm-pill:not(.mm-pill-main),.mfd-content .mm-list a.mm-pill:not(.mm-pill-main):visited{color:var(--acc)!important}
+.mm-table.mm-list{display:table;width:100%}
+.mm-list .mm-c-act{display:table-cell;white-space:normal}
+.mm-list .mm-c-act .mm-pill,.mm-list .mm-c-act button{margin:0 6px 6px 0}
+.mm-list .mm-c-act{min-width:0;max-width:none}
+@media (max-width:760px){.mm-table.mm-list{display:block;overflow-x:auto}}
