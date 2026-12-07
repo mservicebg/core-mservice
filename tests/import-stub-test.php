@@ -112,6 +112,14 @@ $ents=array_values($wpdb->t['mf_entries']); t('finance 2nd incl ship',count($ent
 $_POST=['importer'=>'maxpen']; $u=call('mm_handle_import_upload'); preg_match('/mm_tok=(\w+)/',$u,$m);$tok4=$m[1];$s=$GLOBALS['T']['mm_imp_'.$tok4];$s['data']['order']='77777';$GLOBALS['T']['mm_imp_'.$tok4]=$s;
 $_POST=['token'=>$tok4,'date'=>'2026-11-28','ship'=>'0','ship_alloc'=>'1','pick'=>[8=>1,9=>1]]; $before=count($wpdb->t['movements']); call('mm_handle_import_apply');
 t('partial moves 2',count($wpdb->t['movements'])===$before+2); $en=array_values($wpdb->t['mf_entries']); $le=end($en); t('partial expense',near((float)$le->amount,37.4549+43.4997)&&strpos($le->source_ref,'77777-')===0);
+// само създай материалите: без движения и без разход
+$_POST=['importer'=>'maxpen']; $u=call('mm_handle_import_upload'); preg_match('/mm_tok=(\w+)/',$u,$m);$tok5=$m[1];$s=$GLOBALS['T']['mm_imp_'.$tok5];$s['data']['order']='88888';$s['data']['rows']=array_slice($s['data']['rows'],0,2);$s['data']['sum']=0;$GLOBALS['T']['mm_imp_'.$tok5]=$s;
+$mb=count($wpdb->t['movements']);$eb=count($wpdb->t['mf_entries']);$vb=count($wpdb->t['variants']);$stb=0;foreach($wpdb->t['variants'] as $v)$stb+=$v->stock_qty;
+ob_start();$_GET=['mm_tok'=>$tok5];mm_screen_import();$hh=ob_get_clean();t('preview has create_only box',strpos($hh,'name="create_only"')!==false);
+$_POST=['token'=>$tok5,'create_only'=>'1','ship'=>'0','ship_alloc'=>'1','pick'=>[0=>1,1=>1],'name'=>[0=>'Нов А',1=>'Нов Б'],'cat'=>[0=>1,1=>1]]; call('mm_handle_import_apply');
+$sta=0;foreach($wpdb->t['variants'] as $v)$sta+=$v->stock_qty;
+t('create_only no movements/finance',count($wpdb->t['movements'])===$mb&&count($wpdb->t['mf_entries'])===$eb&&near($sta,$stb));
+t('create_only creates or reuses variants',count($wpdb->t['variants'])>=$vb);
 $_POST=['importer'=>'maxpen']; $u=call('mm_handle_import_upload'); preg_match('/mm_tok=(\w+)/',$u,$m);$tok5=$m[1]; $_POST=['token'=>$tok5,'ship'=>'0','pick'=>[]]; $u=call('mm_handle_import_apply'); t('none picked',strpos($u,'e_imp_none')!==false);
 // SKU и име по кода на производителя
 $skus=array_map(function($m){return $m->sku_base;},array_values($wpdb->t['materials'])); t('sku from model',in_array('MP-BLOP-013',$skus,true)&&in_array('MP-SUB-004',$skus,true));

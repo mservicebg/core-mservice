@@ -351,6 +351,9 @@ function mm_handle_import_apply() {
 	$cat_only   = ! empty( $reg[ $st['importer'] ]['catalog_only'] );
 	$cart_stock = $cat_only && '1' === (string) mm_post( 'stock', '0' ); // количка + „заприходи и бройките“
 	$cat_only   = $cat_only && ! $cart_stock; // оттук: true = само артикули и снимки
+	if ( '1' === (string) mm_post( 'create_only', '0' ) && empty( $reg[ $st['importer'] ]['catalog_only'] ) ) {
+		$cat_only = true; // поръчка, но „само създай материалите“: без наличност и без разход (преди инвентаризация)
+	}
 	if ( ! $cat_only && ! function_exists( 'mf_record_entry' ) ) {
 		mm_back( 'import', 'e_imp_fin', array( 'mm_tok' => $token ) );
 	}
@@ -677,7 +680,7 @@ function mm_screen_import() {
 	if ( is_array( $res ) ) {
 		$s = $res['stat'];
 		if ( ! empty( $res['catonly'] ) ) {
-			echo '<div class="mfd-alert mm-ok" role="status"><strong>' . esc_html( $res['ref'] ) . '</strong>: нови материали ' . (int) $s['new_mat'] . ', нови варианти ' . (int) $s['new_var'] . ', снимки ' . (int) $s['photos'] . '. Без наличност и без разход. Когато дойде поръчката, качи я като „Promostars“: само ще заприходи.</div>';
+			echo '<div class="mfd-alert mm-ok" role="status"><strong>' . esc_html( $res['ref'] ) . '</strong>: нови материали ' . (int) $s['new_mat'] . ', нови варианти ' . (int) $s['new_var'] . ', снимки ' . (int) $s['photos'] . '. Без наличност и без разход. Бройките ги въведи с „Инвентаризация“ (или „Движение“); ако после качиш същия документ за заприхождаване, ще се добавят като нови бройки.</div>';
 		} else
 		echo '<div class="mfd-alert mm-ok" role="status"><strong>' . esc_html( $res['ref'] ) . '</strong>: нови материали ' . (int) $s['new_mat'] . ', нови варианти ' . (int) $s['new_var'] . ', заприходени реда ' . (int) $s['moved'] . ', пропуснати (вече заприходени) ' . (int) $s['skipped'] . ', снимки ' . (int) $s['photos'] . '. Разход във Финанси: ' . esc_html( array( 'ok' => 'записан', 'exists' => 'вече съществуваше', 'err' => 'ГРЕШКА', '' => 'не е записан (има грешки)' )[ $s['finance'] ] ) . '.</div>';
 		if ( ! empty( $s['notes'] ) ) {
@@ -790,6 +793,7 @@ function mm_import_preview( $token, array $st ) {
 		echo '<button class="mfd-btn" type="submit">Продължи</button><p class="mm-hint">Без отметка: само артикули и снимки (без наличност и разход). С отметка: бройките влизат в склада и се записва разход по цена с ДДС. Не качвай после и PDF-а на самата поръчка за същата стока: бройките ще се удвоят (при поръчката редовете, заприходени от количка, се предупреждават и са неотметнати).</p></form>';
 		return;
 	}
+	echo '<div class="mm-grid"><label class="mm-check mm-wide"><input type="checkbox" name="create_only" value="1"> Само създай материалите: без наличност и без разход (за стока, която вече имам и ще преброя с инвентаризация)</label></div>';
 	echo '<div class="mm-grid"><label>Дата на поръчката' . ( empty( $data['date'] ) ? ' (не е прочетена от PDF, проверете)' : '' ) . '<input class="mfd-field" type="date" name="date" value="' . esc_attr( ! empty( $data['date'] ) ? $data['date'] : wp_date( 'Y-m-d' ) ) . '" required></label><label>Транспорт (€ с ДДС, ако го плащате отделно)<input class="mfd-field" name="ship" inputmode="decimal" value="' . esc_attr( number_format( $ship, 2, '.', '' ) ) . '"></label>';
 	echo '<label>Транспорт<select class="mfd-field" name="ship_alloc"><option value="1">Добави към себестойността (по стойност)</option><option value="0">Само като отделен разход</option></select></label>';
 	if ( ! empty( $imp['catalog'] ) && ! empty( $imp['no_embedded'] ) ) {
