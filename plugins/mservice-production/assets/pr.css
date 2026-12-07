@@ -19,7 +19,7 @@ tr.mm-low td{background:var(--err-bg)}
 .mm-lightbox{position:fixed;inset:0;background:rgba(0,0,0,.8);display:grid;place-items:center;z-index:100;padding:16px;cursor:zoom-out}
 .mm-lightbox img{max-width:min(92vw,1100px);max-height:90vh;border-radius:8px;background:#fff}
 .mm-tip{position:fixed;z-index:90;pointer-events:none;background:var(--surf);border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 8px 28px rgba(0,0,0,.35)}
-.mm-tip img{display:block;max-width:min(420px,60vw);max-height:60vh;border-radius:6px}
+.mm-tip img{display:block;max-width:min(760px,70vw);max-height:82vh;border-radius:6px}
 /* Връзките да се четат и в тъмна тема */
 .mm-table a,.mm-act a:not(.mfd-btn),.mfd-alert a,.mm-form a:not(.mfd-btn),.mm-hint a,.mfd-details a{color:var(--acc)}
 .mm-table a:visited,.mm-act a:not(.mfd-btn):visited{color:var(--acc)}
