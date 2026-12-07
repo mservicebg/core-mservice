@@ -744,6 +744,7 @@ function mm_import_preview( $token, array $st ) {
 	mm_form_open( 'mm_import_apply' );
 	echo '<p class="mm-hint">Махнете отметката на позициите, които не искате (спрени от производство, ненужни). Неотметнатите не се създават, не се заприходяват и не влизат в разхода. Останалите можете да импортирате по-късно от същия PDF.</p>';
 	echo '<input type="hidden" name="token" value="' . esc_attr( $token ) . '">';
+	echo '<p class="mm-act mm-imp-bar"><button class="mfd-btn mm-alt" type="button" data-imp-all="1">Отметни всички</button> <button class="mfd-btn mm-alt" type="button" data-imp-all="0">Махни всички</button> <strong id="mm-imp-sum" aria-live="polite"></strong></p>';
 	$mi = 0;
 	foreach ( $plan['models'] as $model => $g ) {
 		echo '<div class="mm-card"><h3 class="mm-h2">' . esc_html( $model ) . ( $g['material_id'] ? ' → съществуващ материал: ' . $g['material_name'] : ' → нов материал (SKU ' . mm_import_sku_base( $imp['code'], $model ) . ')' ) . '</h3>';
@@ -752,7 +753,7 @@ function mm_import_preview( $token, array $st ) {
 			echo '<label>Категория' . mm_select( 'cat[' . (int) $mi . ']', $cats, 0, '— изберете —' ) . '</label>';
 			echo '<label>…или нова категория<input class="mfd-field" name="newcat[' . (int) $mi . ']" maxlength="190" placeholder="напр. Химикалки"></label></div>';
 		}
-		echo '<table class="mfd-table mm-table"><thead><tr><th>Внеси</th><th></th><th>Код</th><th>Цвят</th><th class="num">Бр.</th><th class="num">Ред с ДДС</th><th class="num">Цена/бр.</th><th>Статус</th></tr></thead><tbody>';
+		echo '<p class="mm-act"><button class="mfd-btn mm-alt" type="button" data-imp-grp="1">Отметни тази група</button> <button class="mfd-btn mm-alt" type="button" data-imp-grp="0">Махни тази група</button></p><table class="mfd-table mm-table mm-imp" data-imp-tbl="1"><thead><tr><th>Внеси</th><th></th><th>Артикул</th><th>Цвят</th><th class="num">Бр.</th><th class="num">Ред с ДДС</th><th class="num">Цена/бр.</th><th>Статус</th></tr></thead><tbody>';
 		foreach ( $g['rows'] as $ri ) {
 			$r   = $plan['rows'][ $ri ];
 			$img = ! empty( $r['embedded'] ) ? '<img src="data:image/' . ( 0 === strpos( $r['embedded'], '/9j/' ) ? 'jpeg' : 'png' ) . ';base64,' . esc_attr( $r['embedded'] ) . '" alt="" width="40" height="40">' : '<span class="mm-nophoto">▤</span>';
@@ -775,7 +776,8 @@ function mm_import_preview( $token, array $st ) {
 			} else {
 				$chk = ( $r['done'] && ! ( ! empty( $imp['catalog'] ) && $r['hit'] && ! (int) $r['hit']->photo_id ) ) ? '' : ' checked';
 			}
-			echo '<tr><td><input type="checkbox" name="pick[' . (int) $ri . ']" value="1"' . $chk . ' aria-label="Внеси"></td><td>' . $img . '</td><td>' . esc_html( $r['code'] ) . '</td><td>' . esc_html( $r['color'] ) . '</td><td class="num">' . (int) $r['qty'] . '</td><td class="num">' . esc_html( mm_money( $r['total'] ) ) . '</td><td class="num">' . esc_html( mm_cost_fmt( $r['cost'] ) ) . '</td><td>' . esc_html( $status ) . '</td></tr>';
+			$ttl = ! empty( $r['title'] ) ? $r['title'] : '';
+			echo '<tr><td><input type="checkbox" name="pick[' . (int) $ri . ']" value="1" data-total="' . esc_attr( number_format( (float) $r['total'], 2, '.', '' ) ) . '"' . $chk . ' aria-label="Внеси"></td><td>' . $img . '</td><td>' . ( '' !== $ttl ? '<div class="mm-title">' . esc_html( $ttl ) . '</div>' : '' ) . '<div class="mm-hint">' . esc_html( $r['code'] ) . '</div></td><td>' . esc_html( $r['color'] ) . '</td><td class="num">' . (int) $r['qty'] . '</td><td class="num">' . esc_html( mm_money( $r['total'] ) ) . '</td><td class="num">' . esc_html( mm_cost_fmt( $r['cost'] ) ) . '</td><td>' . esc_html( $status ) . '</td></tr>';
 		}
 		echo '</tbody></table></div>';
 		$mi++;
@@ -784,6 +786,7 @@ function mm_import_preview( $token, array $st ) {
 		echo '<input type="hidden" name="ship" value="0"><input type="hidden" name="ship_alloc" value="1">';
 		echo '<div class="mm-grid"><label class="mm-check"><input type="checkbox" name="stock" value="1"> Заприходи и бройките (стоката е получена или ще бъде взета) и запиши разхода</label>';
 		echo '<label>Дата<input class="mfd-field" type="date" name="date" value="' . esc_attr( ! empty( $data['date'] ) ? $data['date'] : wp_date( 'Y-m-d' ) ) . '"></label></div>';
+		echo '<script>'.$GLOBALS['mm_imp_js'].'</script>';
 		echo '<button class="mfd-btn" type="submit">Продължи</button><p class="mm-hint">Без отметка: само артикули и снимки (без наличност и разход). С отметка: бройките влизат в склада и се записва разход по цена с ДДС. Не качвай после и PDF-а на самата поръчка за същата стока: бройките ще се удвоят (при поръчката редовете, заприходени от количка, се предупреждават и са неотметнати).</p></form>';
 		return;
 	}
@@ -795,5 +798,6 @@ function mm_import_preview( $token, array $st ) {
 		echo '<label>Снимки<select class="mfd-field" name="catalog"><option value="0">От PDF (бързо, 120 px)</option><option value="1">От каталога, при липса от PDF (по-бавно)</option></select></label>';
 	}
 	echo '</div><p class="mm-hint">Ако транспортът е различен от 0, цените по-горе ще се променят при записа (разпределят се по стойност, до цент). ' . ( isset( $data['ship'] ) ? 'Доставката е прочетена от поръчката; променете я, ако е друга.' : 'В тази поръчка доставката е „плащане на куриер“ и не е в PDF.' ) . '</p>';
+	echo '<script>' . $GLOBALS['mm_imp_js'] . '</script>';
 	echo '<button class="mfd-btn" type="submit">Заприходи и запиши разхода</button></form>';
 }
