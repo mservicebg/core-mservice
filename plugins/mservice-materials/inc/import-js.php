@@ -10,6 +10,6 @@ function upd(){var n=0,t=0,c=all();for(var i=0;i<c.length;i++){if(c[i].checked){
 form.addEventListener('click',function(e){var b=e.target.closest?e.target.closest('button'):null;if(!b)return;var v;
 if(b.hasAttribute('data-imp-all')){v=b.getAttribute('data-imp-all')==='1';var c=all();for(var i=0;i<c.length;i++){c[i].checked=v;}upd();}
 else if(b.hasAttribute('data-imp-grp')){v=b.getAttribute('data-imp-grp')==='1';var t=b.parentNode.nextElementSibling;var c2=t?t.querySelectorAll('input[name^="pick["]'):[];for(var j=0;j<c2.length;j++){c2[j].checked=v;}upd();}});
-form.addEventListener('change',upd);upd();}
+form.addEventListener('change',upd);upd();var bad=document.querySelector('.mm-card-err');if(bad&&bad.scrollIntoView){bad.scrollIntoView({block:'center'});var i=bad.querySelector('.mm-field-err input,.mm-field-err select');if(i&&i.focus){try{i.focus({preventScroll:true});}catch(x){}}}}
 if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',mmImpInit);}else{mmImpInit();}
 JS;

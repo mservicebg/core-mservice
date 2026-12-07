@@ -85,6 +85,14 @@ t('preview models',substr_count($h,'→ нов материал')===8); t('previ
 t('preview 0.50104',strpos($h,'0,50')!==false);
 // без име/категория -> спира преди записа
 $_POST=['token'=>$tok,'ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,11,1)]; $u=call('mm_handle_import_apply'); t('needs names',strpos($u,'e_imp_new')!==false&&count($wpdb->t['materials'])===0);
+$_POST=['token'=>$tok,'create_only'=>'1','ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,11,1),'name'=>[0=>'Само име0',1=>'',2=>'Име2'],'cat'=>[0=>1,2=>0]]; call('mm_handle_import_apply');
+ob_start();$_GET=['mm_tok'=>$tok,'mm_err'=>'e_imp_new'];mm_screen_import();$hm=ob_get_clean();
+t('miss: alert lists models',strpos($hm,'id="mm-imp-miss"')!==false&&strpos($hm,'липсва име')!==false&&strpos($hm,'липсва категория')!==false);
+t('miss: red fields',substr_count($hm,'mm-field-err')>=3&&strpos($hm,'Липсва име')!==false&&strpos($hm,'mm-card-err')!==false);
+t('miss: entered values kept',strpos($hm,'value="Само име0"')!==false&&strpos($hm,'value="Име2"')!==false&&strpos($hm,' selected')!==false);
+t('miss: create_only kept and on top',preg_match('/name="create_only" value="1" checked/',$hm)&&strpos($hm,'name="create_only"')<strpos($hm,'class="mm-card'));
+ob_start();$_GET=['mm_tok'=>$tok];mm_screen_import();$hn=ob_get_clean();t('no miss without error',strpos($hn,'mm-imp-miss')===false&&strpos($hn,'value="Само име0"')===false);
+
 // пълно прилагане
 $names=[];$cats=[];for($i=0;$i<8;$i++){$names[$i]='Мат '.$i;$cats[$i]=1;}
 $_POST=['token'=>$tok,'date'=>'2026-11-27','ship'=>'0','ship_alloc'=>'1','pick'=>array_fill(0,11,1),'name'=>$names,'cat'=>$cats,'newcat'=>[0=>'Нова кат',1=>'нова КАТ'],'catalog'=>'0'];

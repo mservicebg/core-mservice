@@ -399,7 +399,8 @@ function mm_handle_import_apply() {
 	foreach ( mm_get_categories() as $c ) {
 		$cat_ok[ (int) $c->id ] = true;
 	}
-	$mi = 0;
+	$mi   = 0;
+	$miss = array();
 	foreach ( $plan['models'] as $model => $g ) {
 		$any = false;
 		foreach ( $g['rows'] as $ri ) {
@@ -409,11 +410,42 @@ function mm_handle_import_apply() {
 			$nm = isset( $names[ $mi ] ) && is_scalar( $names[ $mi ] ) ? trim( sanitize_text_field( (string) $names[ $mi ] ) ) : '';
 			$ct = isset( $cats[ $mi ] ) ? (int) $cats[ $mi ] : 0;
 			$nc = isset( $newcat[ $mi ] ) && is_scalar( $newcat[ $mi ] ) ? trim( sanitize_text_field( (string) $newcat[ $mi ] ) ) : '';
-			if ( '' === $nm || ( ! isset( $cat_ok[ $ct ] ) && '' === $nc ) ) {
-				mm_back( 'import', 'e_imp_new', array( 'mm_tok' => $token ) );
+			$m1 = '' === $nm;
+			$m2 = ! isset( $cat_ok[ $ct ] ) && '' === $nc;
+			if ( $m1 || $m2 ) {
+				$miss[ $mi ] = array( 'model' => (string) $model, 'name' => $m1, 'cat' => $m2 );
 			}
 		}
 		$mi++;
+	}
+	if ( $miss ) {
+		// Запомня попълненото и показва точно кое липсва (преглед: червени полета и списък).
+		$keep_names  = array();
+		$keep_cats   = array();
+		$keep_newcat = array();
+		foreach ( $names as $k => $v ) {
+			$keep_names[ (int) $k ] = is_scalar( $v ) ? sanitize_text_field( (string) $v ) : '';
+		}
+		foreach ( $cats as $k => $v ) {
+			$keep_cats[ (int) $k ] = is_scalar( $v ) ? (int) $v : 0;
+		}
+		foreach ( $newcat as $k => $v ) {
+			$keep_newcat[ (int) $k ] = is_scalar( $v ) ? sanitize_text_field( (string) $v ) : '';
+		}
+		set_transient( 'mm_imp_form_' . get_current_user_id(), array(
+			'token'       => $token,
+			'miss'        => $miss,
+			'names'       => $keep_names,
+			'cats'        => $keep_cats,
+			'newcat'      => $keep_newcat,
+			'pick'        => $pick,
+			'create_only' => '1' === (string) mm_post( 'create_only', '0' ),
+			'date'        => sanitize_text_field( (string) mm_post( 'date', '' ) ),
+			'ship'        => sanitize_text_field( (string) mm_post( 'ship', '' ) ),
+			'ship_alloc'  => '1' === (string) mm_post( 'ship_alloc', '1' ) ? '1' : '0',
+			'catalog'     => '1' === (string) mm_post( 'catalog', '0' ) ? '1' : '0',
+		), 900 );
+		mm_back( 'import', 'e_imp_new', array( 'mm_tok' => $token ) );
 	}
 
 	// Новите категории се създават след като всичко е проверено (по име, без дубликати).
@@ -744,17 +776,37 @@ function mm_import_preview( $token, array $st ) {
 		echo '<div class="mfd-alert mfd-alert-err">Активирайте „Финанси“, за да може да се заприходи.</div>';
 	}
 
+	$keep = ( 'e_imp_new' === mm_get( 'mm_err' ) ) ? get_transient( 'mm_imp_form_' . get_current_user_id() ) : null;
+	if ( ! is_array( $keep ) || ( isset( $keep['token'] ) && $keep['token'] !== $token ) ) {
+		$keep = null;
+	}
+	$miss = $keep ? (array) $keep['miss'] : array();
+	if ( $miss ) {
+		$parts = array();
+		foreach ( $miss as $mm_ ) {
+			$what    = ( $mm_['name'] && $mm_['cat'] ) ? 'име и категория' : ( $mm_['name'] ? 'име' : 'категория' );
+			$parts[] = $mm_['model'] . ': липсва ' . $what;
+		}
+		echo '<div class="mfd-alert mfd-alert-err" id="mm-imp-miss" role="alert"><strong>Нищо не е записано.</strong> Допълнете червените полета: ' . esc_html( implode( ' · ', $parts ) ) . '</div>';
+	}
 	mm_form_open( 'mm_import_apply' );
+	if ( ! $cat_only ) {
+		echo '<div class="mm-co"><label class="mm-check"><input type="checkbox" name="create_only" value="1"' . ( $keep && ! empty( $keep['create_only'] ) ? ' checked' : '' ) . '> <span><strong>Само създай материалите</strong><br>Без наличност и без разход във Финанси. За стока, която вече имам и ще преброя с инвентаризация.</span></label></div>';
+	}
 	echo '<p class="mm-hint">Махнете отметката на позициите, които не искате (спрени от производство, ненужни). Неотметнатите не се създават, не се заприходяват и не влизат в разхода. Останалите можете да импортирате по-късно от същия PDF.</p>';
 	echo '<input type="hidden" name="token" value="' . esc_attr( $token ) . '">';
 	echo '<p class="mm-act mm-imp-bar"><button class="mfd-btn mm-alt" type="button" data-imp-all="1">Отметни всички</button> <button class="mfd-btn mm-alt" type="button" data-imp-all="0">Махни всички</button> <strong id="mm-imp-sum" aria-live="polite"></strong></p>';
 	$mi = 0;
 	foreach ( $plan['models'] as $model => $g ) {
-		echo '<div class="mm-card"><h3 class="mm-h2">' . esc_html( $model ) . ( $g['material_id'] ? ' → съществуващ материал: ' . $g['material_name'] : ' → нов материал (SKU ' . mm_import_sku_base( $imp['code'], $model ) . ')' ) . '</h3>';
+		$em = isset( $miss[ $mi ] ) ? $miss[ $mi ] : null;
+		echo '<div class="mm-card' . ( $em ? ' mm-card-err' : '' ) . '"><h3 class="mm-h2">' . esc_html( $model ) . ( $g['material_id'] ? ' → съществуващ материал: ' . $g['material_name'] : ' → нов материал (SKU ' . mm_import_sku_base( $imp['code'], $model ) . ')' ) . '</h3>';
 		if ( ! $g['material_id'] ) {
-			echo '<div class="mm-grid"><label>Име (напр. Химикалка). Към него се добавя „ - ' . esc_attr( $model ) . '“<input class="mfd-field" name="name[' . (int) $mi . ']" value="" maxlength="150" placeholder="Химикалка" required></label>';
-			echo '<label>Категория' . mm_select( 'cat[' . (int) $mi . ']', $cats, 0, '— изберете —' ) . '</label>';
-			echo '<label>…или нова категория<input class="mfd-field" name="newcat[' . (int) $mi . ']" maxlength="190" placeholder="напр. Химикалки"></label></div>';
+			$v_n  = $keep && isset( $keep['names'][ $mi ] ) ? $keep['names'][ $mi ] : '';
+			$v_c  = $keep && isset( $keep['cats'][ $mi ] ) ? (int) $keep['cats'][ $mi ] : 0;
+			$v_nc = $keep && isset( $keep['newcat'][ $mi ] ) ? $keep['newcat'][ $mi ] : '';
+			echo '<div class="mm-grid"><label' . ( $em && $em['name'] ? ' class="mm-field-err"' : '' ) . '>Име (напр. Химикалка). Към него се добавя „ - ' . esc_attr( $model ) . '“<input class="mfd-field" name="name[' . (int) $mi . ']" value="' . esc_attr( $v_n ) . '" maxlength="150" placeholder="Химикалка" required>' . ( $em && $em['name'] ? '<span class="mm-err-txt">Липсва име</span>' : '' ) . '</label>';
+			echo '<label' . ( $em && $em['cat'] ? ' class="mm-field-err"' : '' ) . '>Категория' . mm_select( 'cat[' . (int) $mi . ']', $cats, $v_c, '— изберете —' ) . ( $em && $em['cat'] ? '<span class="mm-err-txt">Изберете категория или въведете нова</span>' : '' ) . '</label>';
+			echo '<label' . ( $em && $em['cat'] ? ' class="mm-field-err"' : '' ) . '>…или нова категория<input class="mfd-field" name="newcat[' . (int) $mi . ']" value="' . esc_attr( $v_nc ) . '" maxlength="190" placeholder="напр. Химикалки"></label></div>';
 		}
 		echo '<p class="mm-act"><button class="mfd-btn mm-alt" type="button" data-imp-grp="1">Отметни тази група</button> <button class="mfd-btn mm-alt" type="button" data-imp-grp="0">Махни тази група</button></p><table class="mfd-table mm-table mm-imp" data-imp-tbl="1"><thead><tr><th>Внеси</th><th></th><th>Артикул</th><th>Цвят</th><th class="num">Бр.</th><th class="num">Ред с ДДС</th><th class="num">Цена/бр.</th><th>Статус</th></tr></thead><tbody>';
 		foreach ( $g['rows'] as $ri ) {
@@ -780,6 +832,9 @@ function mm_import_preview( $token, array $st ) {
 				$chk = ( $r['done'] && ! ( ! empty( $imp['catalog'] ) && $r['hit'] && ! (int) $r['hit']->photo_id ) ) ? '' : ' checked';
 			}
 			$ttl = ! empty( $r['title'] ) ? $r['title'] : '';
+			if ( $keep ) {
+				$chk = isset( $keep['pick'][ $ri ] ) ? ' checked' : '';
+			}
 			echo '<tr><td><input type="checkbox" name="pick[' . (int) $ri . ']" value="1" data-total="' . esc_attr( number_format( (float) $r['total'], 2, '.', '' ) ) . '"' . $chk . ' aria-label="Внеси"></td><td>' . $img . '</td><td>' . ( '' !== $ttl ? '<div class="mm-title">' . esc_html( $ttl ) . '</div>' : '' ) . '<div class="mm-hint">' . esc_html( $r['code'] ) . '</div></td><td>' . esc_html( $r['color'] ) . '</td><td class="num">' . (int) $r['qty'] . '</td><td class="num">' . esc_html( mm_money( $r['total'] ) ) . '</td><td class="num">' . esc_html( mm_cost_fmt( $r['cost'] ) ) . '</td><td>' . esc_html( $status ) . '</td></tr>';
 		}
 		echo '</tbody></table></div>';
@@ -793,7 +848,6 @@ function mm_import_preview( $token, array $st ) {
 		echo '<button class="mfd-btn" type="submit">Продължи</button><p class="mm-hint">Без отметка: само артикули и снимки (без наличност и разход). С отметка: бройките влизат в склада и се записва разход по цена с ДДС. Не качвай после и PDF-а на самата поръчка за същата стока: бройките ще се удвоят (при поръчката редовете, заприходени от количка, се предупреждават и са неотметнати).</p></form>';
 		return;
 	}
-	echo '<div class="mm-grid"><label class="mm-check mm-wide"><input type="checkbox" name="create_only" value="1"> Само създай материалите: без наличност и без разход (за стока, която вече имам и ще преброя с инвентаризация)</label></div>';
 	echo '<div class="mm-grid"><label>Дата на поръчката' . ( empty( $data['date'] ) ? ' (не е прочетена от PDF, проверете)' : '' ) . '<input class="mfd-field" type="date" name="date" value="' . esc_attr( ! empty( $data['date'] ) ? $data['date'] : wp_date( 'Y-m-d' ) ) . '" required></label><label>Транспорт (€ с ДДС, ако го плащате отделно)<input class="mfd-field" name="ship" inputmode="decimal" value="' . esc_attr( number_format( $ship, 2, '.', '' ) ) . '"></label>';
 	echo '<label>Транспорт<select class="mfd-field" name="ship_alloc"><option value="1">Добави към себестойността (по стойност)</option><option value="0">Само като отделен разход</option></select></label>';
 	if ( ! empty( $imp['catalog'] ) && ! empty( $imp['no_embedded'] ) ) {

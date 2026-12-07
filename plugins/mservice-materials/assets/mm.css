@@ -65,3 +65,10 @@ tr.mm-low td{background:var(--err-bg)}
 .mm-list .mm-c-act .mm-pill,.mm-list .mm-c-act button{margin:0 6px 6px 0}
 .mm-list .mm-c-act{min-width:0;max-width:none}
 @media (max-width:760px){.mm-table.mm-list{display:block;overflow-x:auto}}
+
+/* Импорт: видима отметка „Само създай материалите“ и показване на липсващи полета */
+.mm-co{border:2px solid var(--acc);border-radius:12px;padding:14px 16px;margin:14px 0;background:var(--surf)}
+.mm-co label{align-items:flex-start;font-size:15px;cursor:pointer}.mm-co input[type=checkbox]{width:22px;height:22px;margin-top:2px;flex:none}
+.mm-card-err{border:2px solid var(--err)!important;border-radius:12px;padding:12px 14px}
+.mm-field-err .mfd-field,.mm-field-err select{border-color:var(--err)!important;box-shadow:0 0 0 2px var(--err-bg)}
+.mm-err-txt{color:var(--err);font-weight:600;font-size:13px}
