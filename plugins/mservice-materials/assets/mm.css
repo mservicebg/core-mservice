@@ -72,3 +72,6 @@ tr.mm-low td{background:var(--err-bg)}
 .mm-card-err{border:2px solid var(--err)!important;border-radius:12px;padding:12px 14px}
 .mm-field-err .mfd-field,.mm-field-err select{border-color:var(--err)!important;box-shadow:0 0 0 2px var(--err-bg)}
 .mm-err-txt{color:var(--err);font-weight:600;font-size:13px}
+
+.mm-card-off{opacity:.55}
+.mm-card-off .mm-title{text-decoration:line-through}

@@ -81,6 +81,7 @@ $u=call('mm_handle_import_upload'); preg_match('/mm_tok=(\w+)/',$u,$m); $tok=$m[
 $st=mm_import_state($tok); t('state rows',count($st['data']['rows'])===11); t('date optional',in_array($st['data']['date'],['','2026-11-27'],true));
 // преглед
 ob_start(); $_GET=['mm_tok'=>$tok]; mm_screen_import(); $h=ob_get_clean(); t('preview has select controls',strpos($h,'data-imp-all')!==false&&strpos($h,'data-imp-grp')!==false&&strpos($h,'mm-imp-sum')!==false&&strpos($h,'data-total=')!==false&&strpos($h,'mmImpInit')!==false);
+t('name not hard-required in HTML',strpos($h,'data-need-name="1"')!==false&&!preg_match('/name="name\[\d+\]"[^>]*\brequired\b/',$h)); t('card-toggle js',strpos($h,'mm-card-off')!==false||strpos($h,'data-need-name')!==false);
 t('preview models',substr_count($h,'→ нов материал')===8); t('preview thumbs',substr_count($h,'data:image/png')===11); t('preview no write',count($wpdb->t['materials'])===0&&count($wpdb->t['mf_entries'])===0);
 t('preview 0.50104',strpos($h,'0,50')!==false);
 // без име/категория -> спира преди записа

@@ -804,7 +804,7 @@ function mm_import_preview( $token, array $st ) {
 			$v_n  = $keep && isset( $keep['names'][ $mi ] ) ? $keep['names'][ $mi ] : '';
 			$v_c  = $keep && isset( $keep['cats'][ $mi ] ) ? (int) $keep['cats'][ $mi ] : 0;
 			$v_nc = $keep && isset( $keep['newcat'][ $mi ] ) ? $keep['newcat'][ $mi ] : '';
-			echo '<div class="mm-grid"><label' . ( $em && $em['name'] ? ' class="mm-field-err"' : '' ) . '>Име (напр. Химикалка). Към него се добавя „ - ' . esc_attr( $model ) . '“<input class="mfd-field" name="name[' . (int) $mi . ']" value="' . esc_attr( $v_n ) . '" maxlength="150" placeholder="Химикалка" required>' . ( $em && $em['name'] ? '<span class="mm-err-txt">Липсва име</span>' : '' ) . '</label>';
+			echo '<div class="mm-grid"><label' . ( $em && $em['name'] ? ' class="mm-field-err"' : '' ) . '>Име (напр. Химикалка). Към него се добавя „ - ' . esc_attr( $model ) . '“<input class="mfd-field" name="name[' . (int) $mi . ']" value="' . esc_attr( $v_n ) . '" maxlength="150" placeholder="Химикалка" data-need-name="1">' . ( $em && $em['name'] ? '<span class="mm-err-txt">Липсва име</span>' : '' ) . '</label>';
 			echo '<label' . ( $em && $em['cat'] ? ' class="mm-field-err"' : '' ) . '>Категория' . mm_select( 'cat[' . (int) $mi . ']', $cats, $v_c, '— изберете —' ) . ( $em && $em['cat'] ? '<span class="mm-err-txt">Изберете категория или въведете нова</span>' : '' ) . '</label>';
 			echo '<label' . ( $em && $em['cat'] ? ' class="mm-field-err"' : '' ) . '>…или нова категория<input class="mfd-field" name="newcat[' . (int) $mi . ']" value="' . esc_attr( $v_nc ) . '" maxlength="190" placeholder="напр. Химикалки"></label></div>';
 		}
