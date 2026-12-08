@@ -23,7 +23,7 @@ class DB{public $prefix='wp_';public $users='wp_users';public $insert_id=0;publi
   "CREATE TABLE wp_pt_partners(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER UNIQUE,company TEXT,contact TEXT,phone TEXT,discount_pct REAL DEFAULT 0,active INTEGER,note TEXT,created_at TEXT)",
   "CREATE TABLE wp_pt_visible(product_id INTEGER PRIMARY KEY,price REAL DEFAULT 0)",
   "CREATE TABLE wp_pt_orders(id INTEGER PRIMARY KEY AUTOINCREMENT,partner_id INTEGER,status TEXT,partner_note TEXT DEFAULT '',admin_note TEXT DEFAULT '',total REAL,created_at TEXT,decided_at TEXT)",
-  "CREATE TABLE wp_pt_items(id INTEGER PRIMARY KEY AUTOINCREMENT,order_id INTEGER,product_id INTEGER,name TEXT,qty REAL,list_price REAL,unit_price REAL,sale_id INTEGER)"] as $q)$this->pdo->exec($q);}
+  "CREATE TABLE wp_pt_items(id INTEGER PRIMARY KEY AUTOINCREMENT,order_id INTEGER,product_id INTEGER,variant_id INTEGER DEFAULT 0,name TEXT,qty REAL,list_price REAL,unit_price REAL,sale_id INTEGER)"] as $q)$this->pdo->exec($q);}
  function prepare($q,...$a){if(count($a)==1&&is_array($a[0]))$a=$a[0];$i=0;return preg_replace_callback('/%[sdf]/',function($m)use(&$i,$a){$v=$a[$i++]??'';return $m[0]=='%d'?(int)$v:($m[0]=='%f'?(float)$v:$this->pdo->quote((string)$v));},$q);}
  function q($q){ $q=preg_replace('/^START TRANSACTION$/','BEGIN',trim($q)); return $q;}
  function query($q){$this->pdo->exec($this->q($q));return 1;}
@@ -37,6 +37,10 @@ $wpdb=new DB;
 function pr_table($n){return 'wp_pr_'.$n;}
 // стубове на Продажби
 $GLOBALS['SALES']=[];$GLOBALS['FAIL']=[];
+// модел (цвят/размер) – стубове на Продукция
+function pr_product_model_line($pid){return $pid==9?(object)['ref_id'=>77]:null;}
+function pr_model_variants($m){return $m==77?[(object)['id'=>501,'label'=>'Бял / L','sku'=>'T1'],(object)['id'=>502,'label'=>'Бял / XL','sku'=>'T2'],(object)['id'=>503,'label'=>'Черен / L','sku'=>'T3'],(object)['id'=>504,'label'=>'Черен / S','sku'=>'T4']]:[];}
+function pr_split_label($l){$p=strrpos($l,' / ');return $p===false?[trim($l),'']:[trim(substr($l,0,$p)),trim(substr($l,$p+3))];}
 function sa_ready(){return true;} function sa_plan($pid,$q){return ['short'=>$pid==3?[1]:[],'missing'=>0];}
 function sa_create_sale($a){if(in_array($a['product_id'],$GLOBALS['FAIL'],true))return ['err'=>'e_short','args'=>[]];$GLOBALS['SALES'][]=$a;return ['ok'=>true,'id'=>count($GLOBALS['SALES'])*10];}
 // потребители
@@ -144,4 +148,27 @@ ob_start();pt_screen_list();$h=ob_get_clean(); t('partners list shows company',s
 ob_start();pt_screen_products();$h=ob_get_clean(); t('products screen: no-price disabled',strpos($h,'name="vis[5]" value="1" disabled')!==false&&strpos($h,'name="vis[1]" value="1" checked')!==false);
 $GLOBALS['TR']['pt_pw_'.$pa->id]=['login'=>'p@firma.bg','pw'=>'S3cret']; $_GET=['id'=>$pa->id]; ob_start();pt_screen_edit();$h=ob_get_clean(); t('password shown once',strpos($h,'S3cret')!==false&&!isset($GLOBALS['TR']['pt_pw_'.$pa->id]));
 ob_start();pt_screen_edit();$h2=ob_get_clean(); t('password gone second time',strpos($h2,'S3cret')===false);
+// --- продукт с избираем модел (цвят и размер)
+$GLOBALS['UID']=1;$GLOBALS['CAPS']=['manage_options'];
+$wpdb->insert('wp_pr_products',['id'=>9,'name'=>'Мъжка тениска с щампа','final_price'=>40,'active'=>1]);
+$_POST=['vis'=>[9=>'1'],'pp'=>[9=>'28']]; run('pt_handle_save_visible'); t('model product visible with one price',(float)$wpdb->get_var("SELECT price FROM wp_pt_visible WHERE product_id=9")===28.0);
+$GLOBALS['UID']=(int)$pa->user_id;$GLOBALS['CAPS']=['mfd_partner'];
+ob_start();pt_screen_catalog();$h=ob_get_clean();
+t('catalog: matrix with colors and sorted sizes',strpos($h,'name="vq[9][501]"')!==false&&strpos($h,'name="vq[9][504]"')!==false&&strpos($h,'name="qty[9]"')===false);
+t('catalog: sizes in order S,L,XL',strpos($h,'<th>S</th><th>L</th><th>XL</th>')!==false);
+t('catalog: both colors shown',strpos($h,'<td>Бял</td>')!==false&&strpos($h,'<td>Черен</td>')!==false);
+t('catalog: missing combo shown as dash (Бял/S)',strpos($h,'<td class="mm-hint">–</td>')!==false);
+$n0=count($GLOBALS['SALES']); $c0=(int)$wpdb->get_var("SELECT COUNT(*) FROM wp_pt_orders");
+$_POST=['vq'=>[9=>[501=>'2',503=>'3',502=>'0',999=>'4',504=>'1.9']],'qty'=>[9=>'5','1'=>'1'],'note'=>'']; $u=run('pt_handle_order_send');
+$om=$wpdb->get_row("SELECT * FROM wp_pt_orders ORDER BY id DESC LIMIT 1"); $its=pt_order_items($om->id);
+t('model order sent',strpos($u,'pt_ok=sent')!==false&&(int)$wpdb->get_var("SELECT COUNT(*) FROM wp_pt_orders")===$c0+1);
+t('items: 3 variants (invisible product 1 and plain qty=5 for model product ignored)',count($its)===3&&(int)$its[0]->variant_id===501&&(float)$its[0]->qty===2.0);
+t('item names carry variant',strpos($its[0]->name,'Мъжка тениска с щампа (Бял / L)')!==false&&strpos($its[1]->name,'(Черен / L)')!==false);
+t('ghost variant 999 and zero qty dropped; 1.9 floored to 1',count(array_filter($its,fn($i)=>in_array((int)$i->variant_id,[502,999],true)))===0&&(int)$its[2]->variant_id===504&&(float)$its[2]->qty===1.0);
+t('model prices 28 per piece',(float)$its[0]->unit_price===28.0&&(float)$its[1]->unit_price===28.0&&abs((float)$om->total-(2*28+3*28+28))<1e-6);
+$_POST=['vq'=>[9=>[999=>'3']],'qty'=>[]]; t('only ghost variant -> empty',strpos(run('pt_handle_order_send'),'e_empty')!==false);
+$_POST=['qty'=>[9=>'4']]; t('plain qty for model product -> empty',strpos(run('pt_handle_order_send'),'e_empty')!==false);
+$GLOBALS['UID']=1;$GLOBALS['CAPS']=['manage_options']; $_POST=['id'=>$om->id]; run('pt_handle_approve');
+$m=array_values(array_filter(array_slice($GLOBALS['SALES'],$n0),fn($a)=>$a['product_id']==9));
+t('sales get chosen variant',count($m)===3&&$m[0]['variant_id']===501&&$m[1]['variant_id']===503&&$m[2]['variant_id']===504&&$m[0]['price']==28.0);
 echo "ok=$ok bad=$bad\n";

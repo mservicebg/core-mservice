@@ -116,4 +116,25 @@ $_GET=['m'=>'2026-11'];ob_start();sa_screen_list();$h=ob_get_clean();t('list: ot
 $_GET=['id'=>'1'];ob_start();sa_screen_sale();$h=ob_get_clean();t('detail shows items and void button',strpos($h,'Чаша бяла')!==false&&strpos($h,'Опаковане')!==false&&strpos($h,'Анулирай продажбата')!==false);
 $_GET=[];ob_start();sa_screen_sell();$h=ob_get_clean();t('sell form lists products with price and cost',strpos($h,'Чаша с гравиране')!==false&&strpos($h,'цена 12,00 €')!==false&&strpos($h,'себестойност')!==false);
 $_GET=['product'=>'3','qty'=>'3','sa_err'=>'e_short'];ob_start();sa_screen_sell();$h=ob_get_clean();t('sell form shows shortage list',strpos($h,'Липсват на склад')!==false&&strpos($h,'Чаша бяла')!==false);
+// --- продукт с избираем модел (цвят и размер)
+function pr_model_variants($m){global $VAR;return $m==77?[(object)['id'=>601,'label'=>'Бял / L','sku'=>'T1','stock_qty'=>$VAR[601]['stock']],(object)['id'=>602,'label'=>'Черен / M','sku'=>'T2','stock_qty'=>$VAR[602]['stock']]]:[];}
+function pr_product_model_line($pid){global $LINES;foreach($LINES[$pid]??[] as $l)if($l->kind==='model')return $l;return null;}
+$PRODUCTS[8]=(object)['id'=>8,'name'=>'Мъжка тениска','brand'=>'Euforia','final_price'=>'30.00'];
+$LINES[8]=[(object)['kind'=>'model','ref_id'=>77,'qty'=>1,'label'=>'','rate'=>0],(object)['kind'=>'labor','ref_id'=>0,'qty'=>6,'label'=>'Щампа','rate'=>10]];
+$VAR[601]=['name'=>'Тениска · Бял / L','kind'=>'stock','cost'=>5.0,'stock'=>4.0];$VAR[602]=['name'=>'Тениска · Черен / M','kind'=>'stock','cost'=>6.0,'stock'=>0.0];
+reset_state(); $VAR[601]['stock']=4.0;$VAR[602]['stock']=0.0;
+$pl=sa_plan(8,1); t('model without choice -> need_choice',$pl['need_choice']===true&&$pl['missing']>=1);
+$pl=sa_plan(8,2,601); t('model with valid choice: variant 601 x2, no choice needed',$pl['need_choice']===false&&abs(array_values(array_filter($pl['items'],fn($i)=>$i['variant_id']===601))[0]['need']-2.0)<1e-9);
+$pl=sa_plan(8,1,10); t('foreign variant (not of the model) rejected',$pl['need_choice']===true);
+$r=sa_create_sale(['product_id'=>8,'qty'=>1]); t('sale without choice refused, nothing written',($r['err']??'')==='e_choice'&&count($wpdb->t['sales'])===0&&count($MOVES)===0);
+$r=sa_create_sale(['product_id'=>8,'qty'=>1,'variant_id'=>10]); t('sale with foreign variant refused',($r['err']??'')==='e_choice'&&count($MOVES)===0);
+$u=post('sell',['product_id'=>'8','qty'=>'2','price'=>'','sold_at'=>'2026-12-06','channel'=>'Партньор','variant'=>[8=>'601']]);
+t('model sale ok via form',strpos($u,'sa_ok=sold')!==false);
+$s=reset($wpdb->t['sales']);
+t('sale name carries variant, price = final',$s->product_name==='Мъжка тениска (Бял / L)'&&abs($s->unit_price-30)<1e-6&&abs($s->cost_total-12)<1e-6);
+t('only the chosen variant is deducted (4 -> 2), other untouched',abs($VAR[601]['stock']-2)<1e-6&&abs($VAR[602]['stock']-0)<1e-6&&count($MOVES)===1);
+t('finance note names variant',strpos($FIN[0]['note'],'Бял / L')!==false);
+$u=post('sell',['product_id'=>'8','qty'=>'1','variant'=>[8=>'602']]); t('out of stock variant refused (e_short)',strpos($u,'e_short')!==false&&abs($VAR[602]['stock'])<1e-9);
+$u=post('sell',['product_id'=>'8','qty'=>'1']); t('form without variant -> e_choice',strpos($u,'e_choice')!==false);
+$_GET=[];ob_start();sa_screen_sell();$h=ob_get_clean();t('sell form: variant select for model product with stock info',strpos($h,'name="variant[8]"')!==false&&strpos($h,'налични 2')!==false&&strpos($h,'name="variant[1]"')===false);
 echo "ok=$ok bad=$bad\n";

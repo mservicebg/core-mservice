@@ -151,6 +151,68 @@ function pr_pers_cost( $pid ) {
 	return array( $sum, $missing );
 }
 
+/** Цвят и размер от етикета на вариант („Бял / L“): последната част след „ / “ е размерът. */
+function pr_split_label( $label ) {
+	$label = trim( (string) $label );
+	$pos   = strrpos( $label, ' / ' );
+	if ( false === $pos ) {
+		return array( $label, '' );
+	}
+	return array( trim( substr( $label, 0, $pos ) ), trim( substr( $label, $pos + 3 ) ) );
+}
+
+/** Всички активни варианти (редове от Материали) на материал/модел, по етикет. Кеш за заявката. */
+function pr_model_variants( $material_id ) {
+	static $by = null;
+	if ( null === $by ) {
+		$by = array();
+		if ( pr_ready() ) {
+			foreach ( mm_get_variant_rows( array(), 5000 ) as $v ) {
+				$by[ (int) $v->material_id ][] = $v;
+			}
+		}
+	}
+	return isset( $by[ (int) $material_id ] ) ? $by[ (int) $material_id ] : array();
+}
+
+/** Редът „Модел“ на продукта (избираем при продажба): само един на продукт. */
+function pr_product_model_line( $product_id ) {
+	foreach ( pr_product_lines( $product_id ) as $l ) {
+		if ( 'model' === $l->kind ) {
+			return $l;
+		}
+	}
+	return null;
+}
+
+/** Има ли продуктът (пряко или през вложени продукти) ред „Модел“? */
+function pr_product_has_model( $product_id, $depth = 0 ) {
+	if ( $depth > 10 ) {
+		return false;
+	}
+	foreach ( pr_product_lines( $product_id ) as $l ) {
+		if ( 'model' === $l->kind || ( 'product' === $l->kind && pr_product_has_model( (int) $l->ref_id, $depth + 1 ) ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/** Ориентировъчна цена на модел = средна цена на вариантите с цена: [цена, брой варианти, без цена (bool)]. */
+function pr_model_cost( $material_id ) {
+	$vars = pr_model_variants( $material_id );
+	$sum  = 0.0;
+	$n    = 0;
+	foreach ( $vars as $v ) {
+		$c = (float) mm_variant_unit_cost( $v );
+		if ( $c > 0 ) {
+			$sum += $c;
+			$n++;
+		}
+	}
+	return array( $n ? $sum / $n : 0.0, count( $vars ), 0 === $n );
+}
+
 /** Редове на продукт с изчислена сума: [редове, сума, брой редове без цена]. */
 function pr_product_breakdown( $id, $depth = 0, array $trail = array() ) {
 	global $wpdb;
@@ -167,6 +229,14 @@ function pr_product_breakdown( $id, $depth = 0, array $trail = array() ) {
 			$row['unit_cost'] = $c[0];
 			$row['bad']  = ! $p || $c[1] > 0 || $c[0] <= 0;
 			$row['unit'] = 'бр';
+		} elseif ( 'model' === $l->kind ) {
+			// Модел: цвят и размер се избират при продажба. В себестойността влиза средната цена на вариантите.
+			$mc          = pr_model_cost( $l->ref_id );
+			$mat         = function_exists( 'mm_table' ) ? $wpdb->get_var( $wpdb->prepare( 'SELECT name FROM ' . mm_table( 'materials' ) . ' WHERE id=%d', (int) $l->ref_id ) ) : null;
+			$row['name'] = $mat ? 'Модел: ' . $mat . ' (' . $mc[1] . ' варианта)' : '(изтрит модел)';
+			$row['unit'] = 'бр';
+			$row['unit_cost'] = $mc[0];
+			$row['bad']  = ! $mat || $mc[2];
 		} elseif ( 'labor' === $l->kind ) {
 			// Труд: количество = минути, ставка = €/час. Цена на минута = ставка / 60.
 			$row['name']      = '' !== (string) $l->label ? (string) $l->label : 'Труд';
@@ -245,6 +315,9 @@ function pr_parse_ref( $raw ) {
 	$raw = trim( (string) $raw );
 	if ( preg_match( '/^П#(\d+)/u', $raw, $m ) ) {
 		return array( 'pers', (int) $m[1] );
+	}
+	if ( preg_match( '/^Модел#(\d+)/u', $raw, $m ) ) {
+		return array( 'model', (int) $m[1] );
 	}
 	if ( preg_match( '/^Продукт#(\d+)/u', $raw, $m ) ) {
 		return array( 'product', (int) $m[1] );

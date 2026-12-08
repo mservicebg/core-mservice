@@ -74,6 +74,10 @@ function pr_cost_map( $exclude_product = 0 ) {
 			$map[ 'sku:' . mb_strtoupper( (string) $v->sku ) ] = array( $c, (string) $v->base_unit, $c > 0 ? 0 : 1 );
 		}
 	}
+	foreach ( pr_models_list() as $mo ) {
+		$mc                           = pr_model_cost( $mo['id'] );
+		$map[ 'model:' . $mo['id'] ] = array( (float) $mc[0], 'бр', $mc[2] ? 1 : 0 );
+	}
 	foreach ( (array) $wpdb->get_results( 'SELECT id FROM ' . pr_table( 'pers' ) ) as $pe ) {
 		$c                         = pr_pers_cost( $pe->id );
 		$map[ 'pers:' . (int) $pe->id ] = array( (float) $c[0], 'бр', ( $c[1] > 0 || $c[0] <= 0 ) ? 1 : 0 );
@@ -89,6 +93,22 @@ function pr_cost_map( $exclude_product = 0 ) {
 	return $map;
 }
 
+/** Модели за избор: материали с поне 2 варианта (цвят/размер). */
+function pr_models_list() {
+	global $wpdb;
+	$out = array();
+	if ( ! pr_ready() || ! function_exists( 'mm_table' ) ) {
+		return $out;
+	}
+	foreach ( (array) $wpdb->get_results( 'SELECT m.id, m.name FROM ' . mm_table( 'materials' ) . " m WHERE m.active=1 AND m.kind='stock' ORDER BY m.name" ) as $m ) {
+		$n = count( pr_model_variants( $m->id ) );
+		if ( $n >= 2 ) {
+			$out[] = array( 'id' => (int) $m->id, 'name' => (string) $m->name, 'n' => $n );
+		}
+	}
+	return $out;
+}
+
 /** Списък за избор: материали по SKU, персонализации и продукти (без самия продукт). */
 function pr_ref_datalist( $exclude_product = 0 ) {
 	global $wpdb;
@@ -97,8 +117,11 @@ function pr_ref_datalist( $exclude_product = 0 ) {
 	foreach ( (array) $wpdb->get_results( 'SELECT id, name FROM ' . pr_table( 'pers' ) . ' ORDER BY name' ) as $pe ) {
 		$h .= '<option value="' . esc_attr( 'П#' . (int) $pe->id . ' · ' . $pe->name ) . '">персонализация</option>';
 	}
+	foreach ( pr_models_list() as $mo ) {
+		$h .= '<option value="' . esc_attr( 'Модел#' . (int) $mo['id'] . ' · ' . $mo['name'] ) . '">модел с избор на цвят и размер (' . (int) $mo['n'] . ' варианта)</option>';
+	}
 	foreach ( (array) $wpdb->get_results( 'SELECT id, name, brand FROM ' . pr_table( 'products' ) . ' ORDER BY name' ) as $pp ) {
-		if ( (int) $pp->id !== (int) $exclude_product ) {
+		if ( (int) $pp->id !== (int) $exclude_product && ! pr_product_has_model( $pp->id ) ) {
 			$h .= '<option value="' . esc_attr( 'Продукт#' . (int) $pp->id . ' · ' . $pp->name ) . '">готов продукт' . ( '' !== (string) $pp->brand ? ' · ' . esc_html( $pp->brand ) : '' ) . '</option>';
 		}
 	}
@@ -194,7 +217,7 @@ function pr_screen_product() {
 			echo '<table class="mfd-table mm-table"><thead><tr><th>Какво</th><th class="num">Количество</th><th class="num">Цена/ед.</th><th class="num">Сума</th><th>Махни</th></tr></thead><tbody>';
 			foreach ( $bd[0] as $r ) {
 				$l = $r['line'];
-				echo '<tr><td>' . esc_html( $r['name'] ) . ( 'pers' === $r['kind'] ? ' <span class="mfd-badge">персонализация</span>' : ( 'labor' === $r['kind'] ? ' <span class="mfd-badge">труд</span>' : ( 'product' === $r['kind'] ? ' <span class="mfd-badge">готов продукт</span>' : ( '' !== $r['sku'] ? ' <span class="mfd-badge">' . esc_html( $r['sku'] ) . '</span>' : '' ) ) ) ) . ( $r['bad'] ? ' <span class="mfd-badge">няма цена</span>' : '' ) . '</td>';
+				echo '<tr><td>' . esc_html( $r['name'] ) . ( 'pers' === $r['kind'] ? ' <span class="mfd-badge">персонализация</span>' : ( 'labor' === $r['kind'] ? ' <span class="mfd-badge">труд</span>' : ( 'model' === $r['kind'] ? ' <span class="mfd-badge">избираем цвят и размер</span>' : ( 'product' === $r['kind'] ? ' <span class="mfd-badge">готов продукт</span>' : ( '' !== $r['sku'] ? ' <span class="mfd-badge">' . esc_html( $r['sku'] ) . '</span>' : '' ) ) ) ) ) . ( $r['bad'] ? ' <span class="mfd-badge">няма цена</span>' : '' ) . '</td>';
 				echo '<td class="num"><input class="mfd-field pr-qty" data-cost="' . esc_attr( (string) $r['unit_cost'] ) . '" data-bad="' . ( $r['bad'] ? '1' : '0' ) . '" name="qty[' . (int) $l->id . ']" value="' . esc_attr( pr_qty_fmt( $l->qty ) ) . '" inputmode="decimal"> ' . esc_html( $r['unit'] ) . '</td>';
 				if ( 'labor' === $r['kind'] ) {
 					echo '<td class="num"><input class="mfd-field pr-qty" name="lab_rate[' . (int) $l->id . ']" value="' . esc_attr( pr_qty_fmt( $l->rate ) ) . '" inputmode="decimal" aria-label="Ставка на час"> €/час</td><td class="num">' . esc_html( pr_cost_fmt( $r['total'] ) ) . '</td>';
@@ -209,7 +232,7 @@ function pr_screen_product() {
 		}
 	}
 	echo '<h2 class="mm-h2">Добави към състава</h2>';
-	echo '<p class="mm-hint">Почни да пишеш SKU или име и избери от списъка: материал или услуга (по SKU), персонализация (П#…) или друг готов продукт (Продукт#…) за комплект. Редовете се добавят заедно; празните се пропускат.</p>';
+	echo '<p class="mm-hint">Почни да пишеш SKU или име и избери от списъка: материал или услуга (по SKU), персонализация (П#…) или друг готов продукт (Продукт#…) за комплект. За тениска/суичър с много цветове и размери избери „Модел#…“: цветът и размерът се избират при продажба или заявка и се изписва точно този вариант (в себестойността влиза средната цена на вариантите). Редовете се добавят заедно; празните се пропускат.</p>';
 	$rows_n = ( $p && ! empty( $bd[0] ) ) ? 3 : 5;
 	echo '<div class="pr-addrows">';
 	for ( $i = 0; $i < $rows_n; $i++ ) {

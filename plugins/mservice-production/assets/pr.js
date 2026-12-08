@@ -82,6 +82,8 @@
 		if (!raw) { return null; }
 		var m = raw.match(/^П#(\d+)/);
 		if (m) { return costs['pers:' + m[1]] || false; }
+		m = raw.match(/^Модел#(\d+)/);
+		if (m) { return costs['model:' + m[1]] || false; }
 		m = raw.match(/^Продукт#(\d+)/);
 		if (m) { return costs['prod:' + m[1]] || false; }
 		return costs['sku:' + raw.toUpperCase()] || false;

@@ -105,6 +105,21 @@ function sa_screen_sell() {
 		echo '<option value="' . (int) $p->id . '"' . selected( $sel, (int) $p->id, false ) . '>' . esc_html( $p->name . ( '' !== (string) $p->brand ? ' [' . $p->brand . ']' : '' ) . ( null !== $p->final_price ? ' · цена ' . sa_money( $p->final_price ) : '' ) . $cost ) . '</option>';
 	}
 	echo '</select></label>';
+	// Продукти с избираем модел (цвят и размер): избор на вариант, видим само за избрания продукт.
+	if ( function_exists( 'pr_product_model_line' ) ) {
+		foreach ( $products as $p ) {
+			$ml = pr_product_model_line( $p->id );
+			if ( ! $ml ) {
+				continue;
+			}
+			echo '<label class="mm-wide sa-var" data-pid="' . (int) $p->id . '" style="display:none">Цвят / размер<select class="mfd-field" name="variant[' . (int) $p->id . ']" disabled><option value="">— избери —</option>';
+			foreach ( pr_model_variants( (int) $ml->ref_id ) as $v ) {
+				echo '<option value="' . (int) $v->id . '">' . esc_html( ( '' !== (string) $v->label ? $v->label : $v->sku ) . ' · налични ' . sa_qty_fmt( $v->stock_qty ) ) . '</option>';
+			}
+			echo '</select></label>';
+		}
+		echo '<script>(function(){var s=document.querySelector("select[name=product_id]");if(!s)return;function u(){var v=s.value;document.querySelectorAll(".sa-var").forEach(function(l){var on=l.getAttribute("data-pid")===v;l.style.display=on?"":"none";var x=l.querySelector("select");x.disabled=!on;x.required=on;});}s.addEventListener("change",u);u();})();</script>';
+	}
 	echo '<label>Количество<input class="mfd-field" name="qty" inputmode="decimal" value="' . esc_attr( $qty ) . '" required></label>';
 	echo '<label>Цена за бройка (с ДДС)<input class="mfd-field" name="price" inputmode="decimal" placeholder="празно = крайна цена на продукта"></label>';
 	echo '<label>Дата<input class="mfd-field" type="date" name="sold_at" value="' . esc_attr( wp_date( 'Y-m-d' ) ) . '"></label>';

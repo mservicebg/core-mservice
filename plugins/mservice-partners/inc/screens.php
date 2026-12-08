@@ -96,7 +96,7 @@ function pt_screen_order() {
 		$short = array();
 		if ( function_exists( 'sa_plan' ) ) {
 			foreach ( $items as $it ) {
-				$pl = sa_plan( (int) $it->product_id, (float) $it->qty );
+				$pl = sa_plan( (int) $it->product_id, (float) $it->qty, (int) $it->variant_id );
 				if ( ! empty( $pl['short'] ) || ! empty( $pl['missing'] ) ) {
 					$short[] = $it->name;
 				}
@@ -193,6 +193,54 @@ function pt_screen_products() {
 
 /* ---------------------------- Партньор ---------------------------- */
 
+/** Матрица цвят × размер за продукт с избираем модел: поле за брой на всеки вариант. */
+function pt_model_matrix( $pid, $ml, $preview, $price ) {
+	$order  = array( 'XXS', 'XS', 'S', 'M', 'L', 'XL', '2XL', 'XXL', '3XL', 'XXXL', '4XL', '5XL' );
+	$colors = array();
+	$sizes  = array();
+	$cell   = array();
+	foreach ( pr_model_variants( (int) $ml->ref_id ) as $v ) {
+		$lab = pr_split_label( '' !== (string) $v->label ? $v->label : $v->sku );
+		$c   = '' !== $lab[0] ? $lab[0] : '—';
+		$sz  = '' !== $lab[1] ? $lab[1] : '—';
+		$colors[ $c ]   = true;
+		$sizes[ $sz ]   = true;
+		$cell[ $c ][ $sz ] = (int) $v->id;
+	}
+	$sizes = array_keys( $sizes );
+	usort( $sizes, function ( $a, $b ) use ( $order ) {
+		$ia = array_search( strtoupper( $a ), $order, true );
+		$ib = array_search( strtoupper( $b ), $order, true );
+		if ( false !== $ia && false !== $ib ) {
+			return $ia - $ib;
+		}
+		if ( false !== $ia ) {
+			return -1;
+		}
+		if ( false !== $ib ) {
+			return 1;
+		}
+		return strnatcasecmp( $a, $b );
+	} );
+	echo '<tr class="pt-mx" data-pid="' . (int) $pid . '"><td></td><td colspan="5"><table class="mfd-table pt-matrix"><thead><tr><th>Цвят</th>';
+	foreach ( $sizes as $sz ) {
+		echo '<th>' . esc_html( $sz ) . '</th>';
+	}
+	echo '</tr></thead><tbody>';
+	foreach ( array_keys( $colors ) as $c ) {
+		echo '<tr><td>' . esc_html( $c ) . '</td>';
+		foreach ( $sizes as $sz ) {
+			if ( isset( $cell[ $c ][ $sz ] ) ) {
+				echo '<td>' . ( $preview ? '' : '<input class="mfd-field pt-qty" type="number" min="0" max="99999" step="1" inputmode="numeric" style="width:70px" name="vq[' . (int) $pid . '][' . (int) $cell[ $c ][ $sz ] . ']" aria-label="' . esc_attr( $c . ' ' . $sz ) . '">' ) . '</td>';
+			} else {
+				echo '<td class="mm-hint">–</td>';
+			}
+		}
+		echo '</tr>';
+	}
+	echo '</tbody></table></td></tr>';
+}
+
 function pt_screen_catalog() {
 	pt_notice();
 	$partner = current_user_can( 'manage_options' ) ? null : pt_get_partner_by_user( get_current_user_id() );
@@ -217,19 +265,25 @@ function pt_screen_catalog() {
 	echo '<table class="mfd-table mm-table pt-cat" id="pt-tbl"><thead><tr><th></th><th>Продукт</th><th class="num">Крайна цена</th><th class="num">Твоя цена</th>' . ( $preview ? '' : '<th>Брой</th><th class="num">Сума</th>' ) . '</tr></thead><tbody>';
 	foreach ( $rows as $r ) {
 		$mine = (float) $r->partner_price;
-		echo '<tr data-price="' . esc_attr( number_format( $mine, 2, '.', '' ) ) . '"><td>' . pt_thumb( isset( $imgs[ (int) $r->id ] ) ? $imgs[ (int) $r->id ] : 0, $r->name ) . '</td><td><div class="mm-title">' . esc_html( $r->name ) . '</div></td>';
+		$ml   = function_exists( 'pr_product_model_line' ) ? pr_product_model_line( (int) $r->id ) : null;
+		echo '<tr data-price="' . esc_attr( number_format( $mine, 2, '.', '' ) ) . '"' . ( $ml ? ' data-model="1" data-pid="' . (int) $r->id . '"' : '' ) . '><td>' . pt_thumb( isset( $imgs[ (int) $r->id ] ) ? $imgs[ (int) $r->id ] : 0, $r->name ) . '</td><td><div class="mm-title">' . esc_html( $r->name ) . '</div></td>';
 		echo '<td class="num">' . ( $mine < (float) $r->final_price ? '<s>' . esc_html( pt_money( $r->final_price ) ) . '</s>' : esc_html( pt_money( $r->final_price ) ) ) . '</td><td class="num"><strong>' . esc_html( pt_money( $mine ) ) . '</strong></td>';
-		if ( ! $preview ) {
+		if ( ! $preview && $ml ) {
+			echo '<td><span class="mm-hint">избери цвят и размер ↓</span></td><td class="num pt-line">–</td>';
+		} elseif ( ! $preview ) {
 			echo '<td><input class="mfd-field pt-qty" type="number" min="0" max="99999" step="1" inputmode="numeric" name="qty[' . (int) $r->id . ']" aria-label="Брой ' . esc_attr( $r->name ) . '"></td><td class="num pt-line">–</td>';
 		}
 		echo '</tr>';
+		if ( $ml ) {
+			pt_model_matrix( (int) $r->id, $ml, $preview, $mine );
+		}
 	}
 	echo '</tbody></table>';
 	if ( ! $preview ) {
 		echo '<p class="pt-total">Общо: <strong id="pt-sum">0,00 €</strong></p>';
 		echo '<label>Бележка към заявката (по желание)<textarea class="mfd-field" name="note" rows="2" maxlength="500"></textarea></label>';
 		echo '<p><button class="mfd-btn" type="submit">Изпрати заявка</button></p></form>';
-		echo '<script>(function(){var t=document.getElementById("pt-tbl"),s=document.getElementById("pt-sum");if(!t)return;function f(n){return n.toFixed(2).replace(".",",")+" €";}function u(){var r=t.tBodies[0].rows,i,q,p,tot=0,l;for(i=0;i<r.length;i++){q=parseInt(r[i].querySelector(".pt-qty").value,10)||0;p=parseFloat(r[i].getAttribute("data-price"))||0;l=r[i].querySelector(".pt-line");l.textContent=q>0?f(q*p):"–";tot+=q>0?q*p:0;}s.textContent=f(tot);}t.addEventListener("input",u);u();})();</script>';
+		echo '<script>(function(){var t=document.getElementById("pt-tbl"),s=document.getElementById("pt-sum");if(!t)return;function f(n){return n.toFixed(2).replace(".",",")+" €";}function u(){var tot=0;t.querySelectorAll("tr[data-price]:not(.pt-mx)").forEach(function(r){var p=parseFloat(r.getAttribute("data-price"))||0,sub=0,id=r.getAttribute("data-pid"),ins=id?t.querySelectorAll("tr.pt-mx[data-pid=\""+id+"\"] .pt-qty"):r.querySelectorAll(".pt-qty");ins.forEach(function(i){sub+=(parseInt(i.value,10)||0)*p;});r.querySelector(".pt-line").textContent=sub>0?f(sub):"–";tot+=sub;});s.textContent=f(tot);}t.addEventListener("input",u);u();})();</script>';
 	}
 }
 

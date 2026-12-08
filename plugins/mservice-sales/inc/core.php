@@ -85,15 +85,23 @@ function sa_cost_as_expense() {
  *
  * @return array{mat:array<int,float>,labor:array<int,array{label:string,cost:float}>,missing:int}
  */
-function sa_consumption( $product_id, $mult = 1.0, $depth = 0, array $trail = array(), ?array $acc = null ) {
+function sa_consumption( $product_id, $mult = 1.0, $depth = 0, array $trail = array(), ?array $acc = null, $choice = 0 ) {
 	if ( null === $acc ) {
-		$acc = array( 'mat' => array(), 'labor' => array(), 'missing' => 0 );
+		$acc = array( 'mat' => array(), 'labor' => array(), 'missing' => 0, 'need_choice' => false );
 	}
 	$trail[] = (int) $product_id;
 	foreach ( pr_product_lines( $product_id ) as $l ) {
 		$q = (float) $l->qty * $mult;
 		if ( 'variant' === $l->kind ) {
 			$acc['mat'][ (int) $l->ref_id ] = ( isset( $acc['mat'][ (int) $l->ref_id ] ) ? $acc['mat'][ (int) $l->ref_id ] : 0.0 ) + $q;
+		} elseif ( 'model' === $l->kind ) {
+			// Избираем цвят и размер: само за самостоятелен продукт (depth 0) и само вариант на същия модел.
+			if ( 0 === $depth && sa_choice_valid( $l, $choice ) ) {
+				$acc['mat'][ (int) $choice ] = ( isset( $acc['mat'][ (int) $choice ] ) ? $acc['mat'][ (int) $choice ] : 0.0 ) + $q;
+			} else {
+				$acc['need_choice'] = true;
+				$acc['missing']++;
+			}
 		} elseif ( 'pers' === $l->kind ) {
 			foreach ( pr_pers_lines( (int) $l->ref_id ) as $pl ) {
 				$vid                = (int) $pl->variant_id;
@@ -112,6 +120,20 @@ function sa_consumption( $product_id, $mult = 1.0, $depth = 0, array $trail = ar
 	return $acc;
 }
 
+/** Принадлежи ли изборът (вариант) на модела от реда? */
+function sa_choice_valid( $line, $variant_id ) {
+	$variant_id = (int) $variant_id;
+	if ( $variant_id < 1 || ! function_exists( 'pr_model_variants' ) ) {
+		return false;
+	}
+	foreach ( pr_model_variants( (int) $line->ref_id ) as $v ) {
+		if ( (int) $v->id === $variant_id ) {
+			return true;
+		}
+	}
+	return false;
+}
+
 function sa_variant_stock( $vid ) {
 	$rows = mm_get_variant_rows( array( 'id' => (int) $vid ), 1 );
 	return $rows ? (float) $rows[0]->stock_qty : 0.0;
@@ -122,9 +144,9 @@ function sa_variant_stock( $vid ) {
  *
  * @return array{items:array,materials_cost:float,labor_cost:float,cost:float,short:array,missing:int}
  */
-function sa_plan( $product_id, $qty ) {
-	$c    = sa_consumption( $product_id, (float) $qty );
-	$out  = array( 'items' => array(), 'materials_cost' => 0.0, 'labor_cost' => 0.0, 'cost' => 0.0, 'short' => array(), 'missing' => (int) $c['missing'] );
+function sa_plan( $product_id, $qty, $choice = 0 ) {
+	$c    = sa_consumption( $product_id, (float) $qty, 0, array(), null, (int) $choice );
+	$out  = array( 'items' => array(), 'materials_cost' => 0.0, 'labor_cost' => 0.0, 'cost' => 0.0, 'short' => array(), 'missing' => (int) $c['missing'], 'need_choice' => ! empty( $c['need_choice'] ) );
 	foreach ( $c['mat'] as $vid => $need ) {
 		$info = pr_variant_info( $vid );
 		if ( ! $info ) {

@@ -18,6 +18,7 @@ function sa_messages() {
 		'e_qty'      => 'Количеството трябва да е над 0.',
 		'e_price'    => 'Липсва продажна цена: въведете я или задайте „Крайна цена“ на продукта.',
 		'e_empty'    => 'Продуктът няма материали или труд – няма какво да се изпише. Попълнете го в „Продукция“.',
+		'e_choice'   => 'Избери цвят и размер на продукта (избираем модел).',
 		'e_short'    => 'Няма достатъчно количество на склад за някои материали (виж списъка). Нищо не е записано.',
 		'e_move'     => 'Изписването от склада не успя – нищо не е записано.',
 		'e_fin'      => 'Записът във Финанси не успя – продажбата не е записана.',
@@ -62,7 +63,7 @@ function sa_rollback_moves( array $done, $sale_id ) {
 /**
  * Записва продажба (ползва се от формата и от входящите поръчки). Всичко или нищо.
  *
- * @param array $a product_id, qty, price (0/празно = крайна цена), sold_at, channel, note, allow_short
+ * @param array $a product_id, qty, price (0/празно = крайна цена), sold_at, channel, note, allow_short, variant_id (избран цвят/размер за продукт с ред „Модел“)
  * @return array array('ok'=>true,'id'=>int) или array('err'=>код,'args'=>array)
  */
 function sa_create_sale( array $a ) {
@@ -97,7 +98,19 @@ function sa_create_sale( array $a ) {
 	$channel     = mb_substr( sanitize_text_field( isset( $a['channel'] ) ? (string) $a['channel'] : '' ), 0, 60 );
 	$note        = mb_substr( sanitize_text_field( isset( $a['note'] ) ? (string) $a['note'] : '' ), 0, 255 );
 
-	$plan = sa_plan( $pid, $qty );
+	$choice = (int) ( isset( $a['variant_id'] ) ? $a['variant_id'] : 0 );
+	$plan   = sa_plan( $pid, $qty, $choice );
+	if ( ! empty( $plan['need_choice'] ) ) {
+		return array( 'err' => 'e_choice', 'args' => array( 'product' => $pid ) );
+	}
+	$pname = (string) $p->name;
+	if ( $choice > 0 && function_exists( 'pr_variant_info' ) && function_exists( 'pr_product_model_line' ) && pr_product_model_line( $pid ) ) {
+		$vi = pr_variant_info( $choice );
+		if ( $vi ) {
+			$lbl   = trim( (string) substr( $vi['name'], (int) strrpos( $vi['name'], ' · ' ) + 3 ) );
+			$pname = $p->name . ' (' . $lbl . ')';
+		}
+	}
 	if ( ! $plan['items'] ) {
 		return array( 'err' => 'e_empty', 'args' => array( 'product' => $pid ) );
 	}
@@ -115,7 +128,7 @@ function sa_create_sale( array $a ) {
 		sa_table( 'sales' ),
 		array(
 			'product_id'     => $pid,
-			'product_name'   => mb_substr( (string) $p->name, 0, 190 ),
+			'product_name'   => mb_substr( $pname, 0, 190 ),
 			'brand'          => mb_substr( (string) $p->brand, 0, 60 ),
 			'qty'            => number_format( $qty, 4, '.', '' ),
 			'unit_price'     => number_format( $price, 4, '.', '' ),
@@ -145,7 +158,7 @@ function sa_create_sale( array $a ) {
 		if ( 'mat' === $it['kind'] && $it['stocked'] ) {
 			$ded = $allow_short ? min( $it['need'], (float) $it['stock'] ) : $it['need'];
 			if ( $ded > 0.00005 ) {
-				$r = mm_record_movement( $it['variant_id'], 'out', $ded, null, array( 'source' => 'sale', 'doc_ref' => 'ПР-' . $sid, 'note' => mb_substr( $p->name . ' × ' . sa_qty_fmt( $qty ), 0, 255 ) ) );
+				$r = mm_record_movement( $it['variant_id'], 'out', $ded, null, array( 'source' => 'sale', 'doc_ref' => 'ПР-' . $sid, 'note' => mb_substr( $pname . ' × ' . sa_qty_fmt( $qty ), 0, 255 ) ) );
 				if ( is_wp_error( $r ) ) {
 					sa_rollback_moves( $done, $sid );
 					$wpdb->delete( sa_table( 'sale_items' ), array( 'sale_id' => $sid ) );
@@ -173,7 +186,7 @@ function sa_create_sale( array $a ) {
 	}
 
 	// 2) приход във Финанси (+ по избор себестойността като разход)
-	$label = $p->name . ' × ' . sa_qty_fmt( $qty );
+	$label = $pname . ' × ' . sa_qty_fmt( $qty );
 	$fin   = mf_record_entry( array( 'type' => 'income', 'amount' => $revenue, 'date' => $date, 'category' => 'Продажби', 'party' => $channel, 'source' => 'sale', 'source_ref' => 'sale-' . $sid, 'note' => $label ) );
 	if ( is_wp_error( $fin ) ) {
 		sa_rollback_moves( $done, $sid );
@@ -206,6 +219,7 @@ function sa_handle_sell() {
 			'channel'     => (string) sa_post( 'channel', '' ),
 			'note'        => (string) sa_post( 'note', '' ),
 			'allow_short' => '1' === (string) sa_post( 'allow_short', '0' ),
+			'variant_id'  => (int) ( isset( $_POST['variant'][ $pid ] ) ? $_POST['variant'][ $pid ] : 0 ), // phpcs:ignore WordPress.Security.NonceVerification
 		)
 	);
 	if ( ! empty( $r['err'] ) ) {

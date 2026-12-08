@@ -57,6 +57,7 @@ function pt_install() {
 		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 		order_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
 		product_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+		variant_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
 		name VARCHAR(190) NOT NULL DEFAULT '',
 		qty DECIMAL(12,4) NOT NULL DEFAULT 1,
 		list_price DECIMAL(14,4) NOT NULL DEFAULT 0,
@@ -133,10 +134,11 @@ function pt_status_label( $s ) {
  * Създава заявка от избраните количества. Цените се смятат САМО на сървъра от ръчно зададената партньорска цена на продукта.
  *
  * @param object $partner
- * @param array  $qty  product_id => количество
+ * @param array  $qty  product_id => количество (за обикновени продукти)
+ * @param array  $vq   product_id => array( variant_id => количество ) за продукти с избираем модел (цвят и размер)
  * @return int|WP_Error id на заявката
  */
-function pt_create_order( $partner, array $qty, $note = '' ) {
+function pt_create_order( $partner, array $qty, $note = '', array $vq = array() ) {
 	global $wpdb;
 	$vis = array();
 	foreach ( pt_visible_products() as $p ) {
@@ -144,11 +146,37 @@ function pt_create_order( $partner, array $qty, $note = '' ) {
 	}
 	$items = array();
 	$total = 0.0;
+	foreach ( $vq as $pid => $by_variant ) {
+		$pid = (int) $pid;
+		$ml  = ( isset( $vis[ $pid ] ) && function_exists( 'pr_product_model_line' ) ) ? pr_product_model_line( $pid ) : null;
+		if ( ! $ml || ! is_array( $by_variant ) ) {
+			continue;
+		}
+		$allowed = array();
+		foreach ( pr_model_variants( (int) $ml->ref_id ) as $v ) {
+			$allowed[ (int) $v->id ] = trim( (string) $v->label );
+		}
+		foreach ( $by_variant as $vid => $q ) {
+			$vid = (int) $vid;
+			$q   = is_scalar( $q ) ? floor( (float) str_replace( ',', '.', (string) $q ) ) : 0.0;
+			if ( $q < 1 || ! isset( $allowed[ $vid ] ) ) {
+				continue;
+			}
+			$q      = min( 99999.0, $q );
+			$list   = (float) $vis[ $pid ]->final_price;
+			$price  = round( (float) $vis[ $pid ]->partner_price, 2 );
+			$items[] = array( $pid, $vis[ $pid ]->name . ( '' !== $allowed[ $vid ] ? ' (' . $allowed[ $vid ] . ')' : '' ), $q, $list, $price, $vid );
+			$total  += $q * $price;
+		}
+	}
 	foreach ( $qty as $pid => $q ) {
 		$pid = (int) $pid;
 		$q   = (float) $q;
 		if ( $q <= 0 || ! isset( $vis[ $pid ] ) ) {
 			continue;
+		}
+		if ( function_exists( 'pr_product_model_line' ) && pr_product_model_line( $pid ) ) {
+			continue; // продукт с избираем модел се поръчва само с цвят и размер
 		}
 		$q     = min( 99999.0, floor( $q ) );
 		if ( $q < 1 ) {
@@ -156,7 +184,7 @@ function pt_create_order( $partner, array $qty, $note = '' ) {
 		}
 		$list  = (float) $vis[ $pid ]->final_price;
 		$price = round( (float) $vis[ $pid ]->partner_price, 2 );
-		$items[] = array( $pid, $vis[ $pid ]->name, $q, $list, $price );
+		$items[] = array( $pid, $vis[ $pid ]->name, $q, $list, $price, 0 );
 		$total  += $q * $price;
 	}
 	if ( ! $items ) {
@@ -167,7 +195,7 @@ function pt_create_order( $partner, array $qty, $note = '' ) {
 	$ok = $wpdb->insert( pt_table( 'orders' ), array( 'partner_id' => (int) $partner->id, 'status' => 'new', 'partner_note' => mb_substr( $note, 0, 500 ), 'total' => round( $total, 2 ), 'created_at' => $now ), array( '%d', '%s', '%s', '%f', '%s' ) );
 	$oid = (int) $wpdb->insert_id;
 	foreach ( $items as $it ) {
-		$ok = $ok && false !== $wpdb->insert( pt_table( 'items' ), array( 'order_id' => $oid, 'product_id' => $it[0], 'name' => mb_substr( $it[1], 0, 190 ), 'qty' => $it[2], 'list_price' => $it[3], 'unit_price' => $it[4] ), array( '%d', '%d', '%s', '%f', '%f', '%f' ) );
+		$ok = $ok && false !== $wpdb->insert( pt_table( 'items' ), array( 'order_id' => $oid, 'product_id' => $it[0], 'variant_id' => $it[5], 'name' => mb_substr( $it[1], 0, 190 ), 'qty' => $it[2], 'list_price' => $it[3], 'unit_price' => $it[4] ), array( '%d', '%d', '%d', '%s', '%f', '%f', '%f' ) );
 	}
 	if ( ! $ok || ! $oid ) {
 		$wpdb->query( 'ROLLBACK' );
@@ -198,6 +226,7 @@ function pt_approve_order( $order, $allow_short = false ) {
 		}
 		$r = sa_create_sale( array(
 			'product_id'  => (int) $it->product_id,
+			'variant_id'  => (int) $it->variant_id,
 			'qty'         => (float) $it->qty,
 			'price'       => (float) $it->unit_price,
 			'sold_at'     => wp_date( 'Y-m-d' ),

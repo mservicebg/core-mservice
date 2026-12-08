@@ -170,8 +170,14 @@ function pt_handle_order_send() {
 			$q[ (int) $pid ] = $v;
 		}
 	}
+	$vq = array();
+	foreach ( (array) ( isset( $_POST['vq'] ) ? wp_unslash( $_POST['vq'] ) : array() ) as $pid => $row ) {
+		if ( is_array( $row ) ) {
+			$vq[ (int) $pid ] = $row;
+		}
+	}
 	$note = sanitize_textarea_field( (string) pt_post( 'note', '' ) );
-	$oid  = pt_create_order( $p, $q, $note );
+	$oid  = pt_create_order( $p, $q, $note, $vq );
 	if ( is_wp_error( $oid ) ) {
 		pt_back( 'catalog', 'pt_empty' === $oid->get_error_code() ? 'e_empty' : 'e_db', array(), true );
 	}

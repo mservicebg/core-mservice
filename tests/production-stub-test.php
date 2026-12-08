@@ -49,12 +49,13 @@ class MemDB{public $prefix='wp_';public $insert_id=0;public $t=['pers'=>[],'pers
   if(preg_match('/SELECT id FROM wp_pr_product_images WHERE id=(\d+) AND product_id=(\d+)/',$q,$m)){$r=$this->t['product_images'][$m[1]]??null;return $r&&$r->product_id==$m[2]?$m[1]:null;}
   if(preg_match('/COUNT\(\*\) FROM wp_pr_product_images WHERE product_id=(\d+) AND is_main=1/',$q,$m))return count($this->f('product_images',function($r)use($m){return $r->product_id==$m[1]&&$r->is_main==1;}));
   if(preg_match('/SELECT id FROM wp_pr_product_images WHERE product_id=(\d+) ORDER BY id DESC LIMIT 1/',$q,$m)){$a=$this->f('product_images',function($r)use($m){return $r->product_id==$m[1];});return $a?end($a)->id:0;}
+  if(preg_match('/SELECT name FROM wp_mm_materials WHERE id=(\d+)/',$q,$m))return $m[1]==77?'Тениска Promostars':null;
   if(preg_match('/SELECT id FROM wp_pr_pers WHERE id=(\d+)/',$q,$m))return isset($this->t['pers'][$m[1]])?$m[1]:null;
   if(preg_match('/SELECT id FROM wp_pr_products WHERE id=(\d+)/',$q,$m))return isset($this->t['products'][$m[1]])?$m[1]:null;
   if(preg_match("/COUNT\(\*\) FROM wp_pr_product_lines WHERE kind='product' AND ref_id=(\d+)/",$q,$m))return count($this->f('product_lines',function($r)use($m){return $r->kind==='product'&&$r->ref_id==$m[1];}));
   if(preg_match("/COUNT\(\*\) FROM wp_pr_product_lines WHERE kind='pers' AND ref_id=(\d+)/",$q,$m))return count($this->f('product_lines',function($r)use($m){return $r->kind==='pers'&&$r->ref_id==$m[1];}));
   return 0;}
- function insert($tb,$d,$f=null){$n=$this->tn($tb);$this->insert_id=count($this->t[$n])+1;$o=(object)$d;$o->id=$this->insert_id;$this->t[$n][$o->id]=$o;return 1;}
+ function insert($tb,$d,$f=null){$n=$this->tn($tb);$this->insert_id=$this->t[$n]?max(array_keys($this->t[$n]))+1:1;$o=(object)$d;$o->id=$this->insert_id;$this->t[$n][$o->id]=$o;return 1;}
  function update($tb,$d,$w,$f=null,$wf=null){$n=$this->tn($tb);if(!isset($w['id'])){$c=0;foreach($this->t[$n] as $r){$ok=true;foreach($w as $k=>$v)if($r->$k!=$v)$ok=false;if($ok){foreach($d as $k=>$v)$r->$k=$v;$c++;}}return $c;}$o=$this->t[$n][$w['id']]??null;if(!$o)return 0;foreach($w as $k=>$v)if($k!=='id'&&$o->$k!=$v)return 0;foreach($d as $k=>$v)$o->$k=$v;return 1;}
  function delete($tb,$w,$f=null){$n=$this->tn($tb);foreach($this->t[$n] as $id=>$r){$ok=true;foreach($w as $k=>$v)if($r->$k!=$v)$ok=false;if($ok)unset($this->t[$n][$id]);}return 1;}}
 $wpdb=new MemDB;
@@ -279,4 +280,24 @@ ob_start();$_GET=[];pr_screen_products();$h=ob_get_clean();
 t('list: no main -> newest image',strpos($h,'903-m.png')!==false&&strpos($h,'901-m.png')===false);
 $wpdb->t['product_images']=[];ob_start();$_GET=[];pr_screen_products();$h=ob_get_clean();
 t('list: no images -> placeholder, no crash',strpos($h,'mm-nophoto')!==false&&strpos($h,'class="mm-zoom"')===false);
+// --- ред „Модел“ (избираем цвят и размер)
+$VROWS[21]=(object)['id'=>21,'material_id'=>77,'sku'=>'TS-B-L','label'=>'Бял / L','mname'=>'Тениска Promostars','kind'=>'stock','base_unit'=>'бр','avg_cost'=>'5.00','price_gross'=>0,'purchase_size'=>1];
+$VROWS[22]=(object)['id'=>22,'material_id'=>77,'sku'=>'TS-C-M','label'=>'Черен / M','mname'=>'Тениска Promostars','kind'=>'stock','base_unit'=>'бр','avg_cost'=>'7.00','price_gross'=>0,'purchase_size'=>1];
+t('split label',pr_split_label('Бял / L')===['Бял','L']&&pr_split_label('Тъмно / синьо / XL')===['Тъмно / синьо','XL']&&pr_split_label('Червен')===['Червен','']);
+t('parse Модел#',pr_parse_ref('Модел#77 · Тениска')===['model',77]);
+t('model variants grouped by material',count(pr_model_variants(77))===2&&count(pr_model_variants(5))===0);
+$mc=pr_model_cost(77); t('model cost = average of variants (6.00)',near($mc[0],6.0)&&$mc[1]===2&&$mc[2]===false);
+$n0=count($wpdb->t['products']);
+$_POST=['name'=>'Мъжка тениска с щампа','markup'=>'50','final'=>'','add_ref'=>['Модел#77 · Тениска Promostars','УСЛ-ЛАЗЕР'],'add_qty'=>['1','4']]; $u=call('pr_handle_save_product');
+$tid=max(array_keys($wpdb->t["products"])); $ml=pr_product_model_line($tid);
+t('product with model line created',count($wpdb->t['products'])===$n0+1&&$ml&&(int)$ml->ref_id===77&&$ml->kind==='model');
+$bd=pr_product_breakdown($tid); t('breakdown: model avg 6.00 + service 4 x 0.15',near($bd[1],6.60)&&$bd[2]===0);
+t('has_model true',pr_product_has_model($tid)===true);
+$_POST=['id'=>(string)$tid,'name'=>'Мъжка тениска с щампа','markup'=>'50','final'=>'','add_ref'=>['Модел#77 · Тениска Promostars'],'add_qty'=>['1']]; $u=call('pr_handle_save_product');
+t('second model line refused',strpos($u,'e_model1')!==false&&count(array_filter($wpdb->t['product_lines'],fn($l)=>$l->kind==='model'))===1);
+$_POST=['id'=>(string)$tid,'name'=>'x','markup'=>'0','final'=>'','add_ref'=>['Модел#9999'],'add_qty'=>['1']]; $u=call('pr_handle_save_product'); t('unknown model refused',strpos($u,'e_model')!==false);
+$_POST=['name'=>'Комплект с тениска','markup'=>'0','final'=>'','add_ref'=>['Продукт#'.$tid.' · Мъжка тениска'],'add_qty'=>['1']]; $np=count($wpdb->t['products']); $u=call('pr_handle_save_product');
+t('model product cannot go into a kit',strpos($u,'e_modelkit')!==false);
+$wpdb->t['product_lines'][]=(object)['id'=>999,'product_id'=>1,'kind'=>'product','ref_id'=>1,'qty'=>1,'label'=>'','rate'=>0];
+$h=pr_ref_datalist(0); t('datalist offers no model product as kit component',strpos($h,'Продукт#'.$tid)===false);
 echo "ok=$ok bad=$bad\n";

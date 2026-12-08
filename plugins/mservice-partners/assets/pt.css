@@ -24,3 +24,4 @@
 .pt-cat s{color:var(--mute)}
 .pt-secret{border:2px solid var(--acc);border-radius:12px;padding:14px 16px;margin:0 0 18px;line-height:1.9}
 .pt-secret code{font-size:15px;user-select:all}
+.pt-matrix{width:auto;margin:4px 0 12px}.pt-matrix th,.pt-matrix td{padding:4px 8px;text-align:center}.pt-matrix td:first-child,.pt-matrix th:first-child{text-align:left;white-space:nowrap}.pt-mx>td{background:rgba(0,0,0,.02)}

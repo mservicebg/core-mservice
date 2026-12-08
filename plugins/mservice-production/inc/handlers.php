@@ -26,6 +26,9 @@ function pr_messages() {
 		'e_used'    => 'Персонализацията се ползва в продукти. Първо я махнете от тях.',
 		'e_usedp'   => 'Продуктът се ползва в други продукти (комплекти). Първо го махнете от тях.',
 		'e_prod'    => 'Продуктът не е намерен.',
+		'e_model'   => 'Моделът не е намерен или няма варианти.',
+		'e_model1'  => 'Продуктът може да има само един „Модел“ (избираем цвят и размер).',
+		'e_modelkit' => 'Продукт с избираем модел не може да е в комплект и не може да включва комплект: цветът и размерът се избират само за самостоятелен продукт.',
 		'e_cycle'   => 'Продуктът не може да съдържа себе си, пряко или през друг продукт.',
 		'e_dep'     => 'Липсва плъгинът „Материали“.',
 		'e_db'      => 'Записът не успя. Опитайте отново.',
@@ -151,9 +154,40 @@ function pr_handle_save_product() {
 				pr_back( $scr, 'e_pers', $args );
 			}
 			$adds[] = array( 'pers', $ref[1], $q );
+		} elseif ( 'model' === $ref[0] ) {
+			if ( ! function_exists( 'mm_table' ) || ! pr_model_variants( $ref[1] ) ) {
+				pr_back( $scr, 'e_model', $args );
+			}
+			$has_model = $id ? null !== pr_product_model_line( $id ) : false;
+			foreach ( $adds as $x ) {
+				$has_model = $has_model || 'model' === $x[0];
+			}
+			if ( $has_model ) {
+				pr_back( $scr, 'e_model1', $args );
+			}
+			if ( $id && (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . pr_table( 'product_lines' ) . " WHERE kind='product' AND ref_id=%d", $id ) ) ) {
+				pr_back( $scr, 'e_modelkit', $args );
+			}
+			foreach ( $adds as $x ) {
+				if ( 'product' === $x[0] ) {
+					pr_back( $scr, 'e_modelkit', $args );
+				}
+			}
+			if ( $id && (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . pr_table( 'product_lines' ) . " WHERE kind='product' AND product_id=%d", $id ) ) ) {
+				pr_back( $scr, 'e_modelkit', $args );
+			}
+			$adds[] = array( 'model', $ref[1], $q );
 		} else {
 			if ( ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . pr_table( 'products' ) . ' WHERE id=%d', $ref[1] ) ) ) {
 				pr_back( $scr, 'e_prod', $args );
+			}
+			if ( pr_product_has_model( $ref[1] ) || ( $id && null !== pr_product_model_line( $id ) ) ) {
+				pr_back( $scr, 'e_modelkit', $args );
+			}
+			foreach ( $adds as $x ) {
+				if ( 'model' === $x[0] ) {
+					pr_back( $scr, 'e_modelkit', $args );
+				}
 			}
 			if ( $id && ( $ref[1] === $id || pr_product_contains( $ref[1], $id ) ) ) {
 				pr_back( $scr, 'e_cycle', $args );
