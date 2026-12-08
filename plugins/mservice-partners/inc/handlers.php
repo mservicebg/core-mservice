@@ -22,7 +22,8 @@ function pt_messages() {
 		'approved'    => 'Заявката е одобрена: направени са продажби, наличностите са изписани.',
 		'declined'    => 'Заявката е отказана.',
 		'e_perm'      => 'Нямате право.',
-		'e_form'      => 'Попълни фирма, имейл (за нов партньор) и процент между 0 и 90.',
+		'e_form'      => 'Попълни фирма и имейл (за нов партньор).',
+		'e_price'     => 'Не е записано: за всеки отметнат продукт въведи партньорска цена над 0 и не по-голяма от крайната.',
 		'e_user'      => 'Вече има потребител с този имейл.',
 		'e_gone'      => 'Записът не е намерен.',
 		'e_empty'     => 'Не си избрал нито един продукт.',
@@ -65,15 +66,6 @@ function pt_guard_partner( $action, $screen ) {
 	return $p;
 }
 
-function pt_parse_pct( $s ) {
-	$s = str_replace( ',', '.', trim( (string) $s ) );
-	if ( '' === $s || ! is_numeric( $s ) ) {
-		return null;
-	}
-	$v = (float) $s;
-	return ( $v < 0 || $v > 90 ) ? null : round( $v, 2 );
-}
-
 function pt_handle_save_partner() {
 	global $wpdb;
 	pt_guard_admin( 'pt_save_partner', 'list' );
@@ -82,9 +74,8 @@ function pt_handle_save_partner() {
 	$contact = mb_substr( sanitize_text_field( (string) pt_post( 'contact', '' ) ), 0, 190 );
 	$phone   = mb_substr( sanitize_text_field( (string) pt_post( 'phone', '' ) ), 0, 60 );
 	$note    = sanitize_textarea_field( (string) pt_post( 'note', '' ) );
-	$pct     = pt_parse_pct( pt_post( 'discount_pct', '' ) );
 	$active  = '1' === (string) pt_post( 'active', '0' ) ? 1 : 0;
-	if ( '' === $company || null === $pct ) {
+	if ( '' === $company ) {
 		pt_back( $id ? 'edit' : 'list', 'e_form', $id ? array( 'id' => $id ) : array() );
 	}
 	if ( $id ) {
@@ -92,7 +83,7 @@ function pt_handle_save_partner() {
 		if ( ! $p ) {
 			pt_back( 'list', 'e_gone' );
 		}
-		$wpdb->update( pt_table( 'partners' ), array( 'company' => $company, 'contact' => $contact, 'phone' => $phone, 'note' => $note, 'discount_pct' => $pct, 'active' => $active ), array( 'id' => $id ), array( '%s', '%s', '%s', '%s', '%f', '%d' ), array( '%d' ) );
+		$wpdb->update( pt_table( 'partners' ), array( 'company' => $company, 'contact' => $contact, 'phone' => $phone, 'note' => $note, 'active' => $active ), array( 'id' => $id ), array( '%s', '%s', '%s', '%s', '%d' ), array( '%d' ) );
 		pt_back( 'edit', 'saved', array( 'id' => $id ) );
 	}
 	$email = sanitize_email( (string) pt_post( 'email', '' ) );
@@ -107,7 +98,7 @@ function pt_handle_save_partner() {
 	if ( is_wp_error( $uid ) ) {
 		pt_back( 'edit', 'e_user' );
 	}
-	$wpdb->insert( pt_table( 'partners' ), array( 'user_id' => (int) $uid, 'company' => $company, 'contact' => $contact, 'phone' => $phone, 'discount_pct' => $pct, 'active' => 1, 'note' => $note, 'created_at' => current_time( 'mysql' ) ), array( '%d', '%s', '%s', '%s', '%f', '%d', '%s', '%s' ) );
+	$wpdb->insert( pt_table( 'partners' ), array( 'user_id' => (int) $uid, 'company' => $company, 'contact' => $contact, 'phone' => $phone, 'active' => 1, 'note' => $note, 'created_at' => current_time( 'mysql' ) ), array( '%d', '%s', '%s', '%s', '%d', '%s', '%s' ) );
 	$pid = (int) $wpdb->insert_id;
 	set_transient( 'pt_pw_' . $pid, array( 'login' => $email, 'pw' => $pw ), 300 );
 	pt_back( 'edit', 'created', array( 'id' => $pid ) );
@@ -130,23 +121,42 @@ function pt_handle_reset_pw() {
 	pt_back( 'edit', 'pw', array( 'id' => $id ) );
 }
 
+function pt_parse_price( $s ) {
+	$s = str_replace( array( ' ', ',' ), array( '', '.' ), trim( (string) $s ) );
+	if ( '' === $s || ! is_numeric( $s ) ) {
+		return null;
+	}
+	$v = round( (float) $s, 2 );
+	return ( $v > 0 && $v < 1000000 ) ? $v : null;
+}
+
 function pt_handle_save_visible() {
 	global $wpdb;
 	pt_guard_admin( 'pt_save_visible', 'products' );
 	if ( ! pt_ready() ) {
 		pt_back( 'products', 'e_dep' );
 	}
-	$ids = array();
+	$prices = (array) ( isset( $_POST['pp'] ) ? wp_unslash( $_POST['pp'] ) : array() );
+	$set    = array();
 	foreach ( (array) ( isset( $_POST['vis'] ) ? wp_unslash( $_POST['vis'] ) : array() ) as $pid => $on ) {
-		if ( (int) $pid > 0 ) {
-			$ids[] = (int) $pid;
+		$pid = (int) $pid;
+		if ( $pid < 1 ) {
+			continue;
 		}
+		$prod = $wpdb->get_row( $wpdb->prepare( 'SELECT id, final_price FROM ' . pr_table( 'products' ) . ' WHERE id=%d', $pid ) );
+		if ( ! $prod ) {
+			continue; // несъществуващ продукт се пренебрегва
+		}
+		$final = $prod->final_price;
+		$price = pt_parse_price( isset( $prices[ $pid ] ) && is_scalar( $prices[ $pid ] ) ? $prices[ $pid ] : '' );
+		if ( null === $price || (float) $final <= 0 || $price > (float) $final ) {
+			pt_back( 'products', 'e_price' ); // всичко или нищо
+		}
+		$set[ $pid ] = $price;
 	}
 	$wpdb->query( 'DELETE FROM ' . pt_table( 'visible' ) );
-	foreach ( array_unique( $ids ) as $pid ) {
-		if ( $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . pr_table( 'products' ) . ' WHERE id=%d', $pid ) ) ) {
-			$wpdb->insert( pt_table( 'visible' ), array( 'product_id' => $pid ), array( '%d' ) );
-		}
+	foreach ( $set as $pid => $price ) {
+		$wpdb->insert( pt_table( 'visible' ), array( 'product_id' => $pid, 'price' => $price ), array( '%d', '%f' ) );
 	}
 	pt_back( 'products', 'visible' );
 }

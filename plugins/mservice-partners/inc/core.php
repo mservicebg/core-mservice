@@ -37,6 +37,7 @@ function pt_install() {
 	) ENGINE=InnoDB $c;" );
 	dbDelta( 'CREATE TABLE ' . pt_table( 'visible' ) . " (
 		product_id BIGINT UNSIGNED NOT NULL,
+		price DECIMAL(12,2) NOT NULL DEFAULT 0,
 		PRIMARY KEY  (product_id)
 	) ENGINE=InnoDB $c;" );
 	dbDelta( 'CREATE TABLE ' . pt_table( 'orders' ) . " (
@@ -94,12 +95,6 @@ function pt_ready() {
 	return function_exists( 'pr_table' );
 }
 
-/** Партньорска цена = крайна цена минус процента на партньора (до цент). */
-function pt_partner_price( $final, $pct ) {
-	$pct = max( 0.0, min( 100.0, (float) $pct ) );
-	return round( (float) $final * ( 1 - $pct / 100 ), 2 );
-}
-
 function pt_get_partner_by_user( $user_id ) {
 	global $wpdb;
 	return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . pt_table( 'partners' ) . ' WHERE user_id=%d', (int) $user_id ) );
@@ -110,13 +105,13 @@ function pt_get_partner( $id ) {
 	return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . pt_table( 'partners' ) . ' WHERE id=%d', (int) $id ) );
 }
 
-/** Продукти, видими за партньори: активни, с крайна цена, отметнати в „Каталог за партньори“. */
+/** Продукти, видими за партньори: активни, с крайна цена, отметнати в „Каталог за партньори“ и с ръчно зададена партньорска цена (не над крайната). */
 function pt_visible_products() {
 	global $wpdb;
 	if ( ! pt_ready() ) {
 		return array();
 	}
-	return (array) $wpdb->get_results( 'SELECT p.id, p.name, p.final_price, p.brand FROM ' . pr_table( 'products' ) . ' p JOIN ' . pt_table( 'visible' ) . ' v ON v.product_id=p.id WHERE p.active=1 AND p.final_price>0 ORDER BY p.name ASC' );
+	return (array) $wpdb->get_results( 'SELECT p.id, p.name, p.final_price, p.brand, v.price AS partner_price FROM ' . pr_table( 'products' ) . ' p JOIN ' . pt_table( 'visible' ) . ' v ON v.product_id=p.id WHERE p.active=1 AND p.final_price>0 AND v.price>0 AND v.price<=p.final_price ORDER BY p.name ASC' );
 }
 
 function pt_new_orders_count() {
@@ -135,7 +130,7 @@ function pt_status_label( $s ) {
 }
 
 /**
- * Създава заявка от избраните количества. Цените се смятат САМО на сървъра от текущата крайна цена и процента на партньора.
+ * Създава заявка от избраните количества. Цените се смятат САМО на сървъра от ръчно зададената партньорска цена на продукта.
  *
  * @param object $partner
  * @param array  $qty  product_id => количество
@@ -160,7 +155,7 @@ function pt_create_order( $partner, array $qty, $note = '' ) {
 			continue;
 		}
 		$list  = (float) $vis[ $pid ]->final_price;
-		$price = pt_partner_price( $list, $partner->discount_pct );
+		$price = round( (float) $vis[ $pid ]->partner_price, 2 );
 		$items[] = array( $pid, $vis[ $pid ]->name, $q, $list, $price );
 		$total  += $q * $price;
 	}

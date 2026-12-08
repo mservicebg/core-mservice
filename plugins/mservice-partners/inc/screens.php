@@ -84,7 +84,7 @@ function pt_screen_order() {
 		echo '<div class="mfd-alert mfd-alert-err"><strong>Не станаха продажби за:</strong> ' . esc_html( implode( ' · ', $bad ) ) . '</div>';
 	}
 	echo '<h2 class="mm-h2">Заявка №' . (int) $o->id . ' · ' . esc_html( $p ? $p->company : '' ) . '</h2>';
-	echo '<p class="mm-hint">' . esc_html( mysql2date( 'd.m.Y H:i', $o->created_at ) ) . ' · ' . esc_html( pt_status_label( $o->status ) ) . ( $p ? ' · отстъпка ' . esc_html( rtrim( rtrim( number_format( (float) $p->discount_pct, 2, ',', '' ), '0' ), ',' ) ) . '%' : '' ) . '</p>';
+	echo '<p class="mm-hint">' . esc_html( mysql2date( 'd.m.Y H:i', $o->created_at ) ) . ' · ' . esc_html( pt_status_label( $o->status ) )  . '</p>';
 	if ( '' !== (string) $o->partner_note ) {
 		echo '<p><strong>Бележка:</strong> ' . esc_html( $o->partner_note ) . '</p>';
 	}
@@ -122,9 +122,9 @@ function pt_screen_list() {
 		echo '<div class="mfd-empty"><p>Още няма партньори.</p></div>';
 		return;
 	}
-	echo '<table class="mfd-table mm-table"><thead><tr><th>Фирма</th><th>Вход (имейл)</th><th class="num">Отстъпка</th><th class="num">Заявки</th><th>Статус</th><th></th></tr></thead><tbody>';
+	echo '<table class="mfd-table mm-table"><thead><tr><th>Фирма</th><th>Вход (имейл)</th><th class="num">Заявки</th><th>Статус</th><th></th></tr></thead><tbody>';
 	foreach ( $rows as $p ) {
-		echo '<tr><td>' . esc_html( $p->company ) . '</td><td>' . esc_html( (string) $p->user_email ) . '</td><td class="num">' . esc_html( rtrim( rtrim( number_format( (float) $p->discount_pct, 2, ',', '' ), '0' ), ',' ) ) . '%</td><td class="num">' . (int) $p->orders . '</td><td>' . ( (int) $p->active ? 'активен' : 'спрян' ) . '</td><td class="mm-act"><a href="' . esc_url( pt_url( 'edit', array( 'id' => (int) $p->id ) ) ) . '">Редакция</a></td></tr>';
+		echo '<tr><td>' . esc_html( $p->company ) . '</td><td>' . esc_html( (string) $p->user_email ) . '</td><td class="num">' . (int) $p->orders . '</td><td>' . ( (int) $p->active ? 'активен' : 'спрян' ) . '</td><td class="mm-act"><a href="' . esc_url( pt_url( 'edit', array( 'id' => (int) $p->id ) ) ) . '">Редакция</a></td></tr>';
 	}
 	echo '</tbody></table>';
 }
@@ -149,7 +149,6 @@ function pt_screen_edit() {
 	echo '<label>Фирма<input class="mfd-field" name="company" maxlength="190" required value="' . esc_attr( $p ? $p->company : '' ) . '"></label>';
 	echo '<label>Лице за контакт<input class="mfd-field" name="contact" maxlength="190" value="' . esc_attr( $p ? $p->contact : '' ) . '"></label>';
 	echo '<label>Телефон<input class="mfd-field" name="phone" maxlength="60" value="' . esc_attr( $p ? $p->phone : '' ) . '"></label>';
-	echo '<label>Отстъпка в % (0–90)<input class="mfd-field" name="discount_pct" inputmode="decimal" required value="' . esc_attr( $p ? rtrim( rtrim( number_format( (float) $p->discount_pct, 2, '.', '' ), '0' ), '.' ) : '' ) . '"></label>';
 	if ( ! $p ) {
 		echo '<label>Имейл (става и потребителско име)<input class="mfd-field" type="email" name="email" required></label>';
 	}
@@ -173,22 +172,23 @@ function pt_screen_products() {
 	}
 	$rows = (array) $wpdb->get_results( 'SELECT id, name, final_price, brand, active FROM ' . pr_table( 'products' ) . ' WHERE active=1 ORDER BY name ASC' );
 	$vis  = array();
-	foreach ( (array) $wpdb->get_col( 'SELECT product_id FROM ' . pt_table( 'visible' ) ) as $v ) {
-		$vis[ (int) $v ] = true;
+	foreach ( (array) $wpdb->get_results( 'SELECT product_id, price FROM ' . pt_table( 'visible' ) ) as $v ) {
+		$vis[ (int) $v->product_id ] = $v->price;
 	}
 	$imgs = function_exists( 'pr_main_image_ids' ) ? pr_main_image_ids() : array();
-	echo '<p class="mm-hint">Отметни кои готови продукти виждат партньорите. Виждат се само продукти с зададена „Крайна цена“. Партньорската цена се смята от нея по процента на всеки партньор.</p>';
+	echo '<p class="mm-hint">Отметни кои готови продукти виждат партньорите. Виждат се само продукти с зададена „Крайна цена“. Партньорската цена въвеждаш ръчно за всеки продукт (не може да е над крайната) и е една и съща за всички партньори. Продукт без цена не се показва.</p>';
 	if ( ! $rows ) {
 		echo '<div class="mfd-empty"><p>Няма активни продукти.</p></div>';
 		return;
 	}
 	pt_form_open( 'pt_save_visible' );
-	echo '<table class="mfd-table mm-table"><thead><tr><th>Видим</th><th></th><th>Продукт</th><th class="num">Крайна цена</th></tr></thead><tbody>';
+	echo '<table class="mfd-table mm-table"><thead><tr><th>Видим</th><th></th><th>Продукт</th><th class="num">Крайна цена</th><th class="num">Партньорска цена (€)</th></tr></thead><tbody>';
 	foreach ( $rows as $r ) {
 		$has = null !== $r->final_price && (float) $r->final_price > 0;
-		echo '<tr><td><input type="checkbox" name="vis[' . (int) $r->id . ']" value="1"' . ( isset( $vis[ (int) $r->id ] ) ? ' checked' : '' ) . ( $has ? '' : ' disabled' ) . ' aria-label="Видим за партньори"></td><td>' . pt_thumb( isset( $imgs[ (int) $r->id ] ) ? $imgs[ (int) $r->id ] : 0, $r->name ) . '</td><td>' . esc_html( $r->name ) . ( '' !== (string) $r->brand ? ' <span class="mfd-badge">' . esc_html( $r->brand ) . '</span>' : '' ) . '</td><td class="num">' . ( $has ? esc_html( pt_money( $r->final_price ) ) : '<span class="mm-hint">няма цена</span>' ) . '</td></tr>';
+		echo '<tr><td><input type="checkbox" name="vis[' . (int) $r->id . ']" value="1"' . ( isset( $vis[ (int) $r->id ] ) ? ' checked' : '' ) . ( $has ? '' : ' disabled' ) . ' aria-label="Видим за партньори"></td><td>' . pt_thumb( isset( $imgs[ (int) $r->id ] ) ? $imgs[ (int) $r->id ] : 0, $r->name ) . '</td><td>' . esc_html( $r->name ) . ( '' !== (string) $r->brand ? ' <span class="mfd-badge">' . esc_html( $r->brand ) . '</span>' : '' ) . '</td><td class="num">' . ( $has ? esc_html( pt_money( $r->final_price ) ) : '<span class="mm-hint">няма цена</span>' ) . '</td><td class="num"><input class="mfd-field pt-pp" name="pp[' . (int) $r->id . ']" inputmode="decimal" size="8" value="' . esc_attr( isset( $vis[ (int) $r->id ] ) ? number_format( (float) $vis[ (int) $r->id ], 2, '.', '' ) : '' ) . '"' . ( $has ? '' : ' disabled' ) . ' aria-label="Партньорска цена"></td></tr>';
 	}
 	echo '</tbody></table><p><button class="mfd-btn" type="submit">Запази</button></p></form>';
+	echo '<script>(function(){document.querySelectorAll(".pt-pp").forEach(function(i){i.addEventListener("input",function(){var c=i.closest("tr").querySelector("input[type=checkbox]");if(c&&!c.disabled)c.checked=i.value.trim()!=="";});});})();</script>';
 }
 
 /* ---------------------------- Партньор ---------------------------- */
@@ -201,27 +201,24 @@ function pt_screen_catalog() {
 		echo '<div class="mfd-alert mfd-alert-err">' . esc_html( pt_messages()['e_inactive'] ) . '</div>';
 		return;
 	}
-	$pct  = $partner ? (float) $partner->discount_pct : 0.0;
 	$rows = pt_visible_products();
 	if ( $preview ) {
-		echo '<div class="mfd-alert">Преглед от администратор: цените са без отстъпка и поръчка не може да се подаде.</div>';
+		echo '<div class="mfd-alert">Преглед от администратор: виждаш каталога както партньорите, но поръчка не може да се подаде.</div>';
 	}
 	if ( ! $rows ) {
 		echo '<div class="mfd-empty"><p>Още няма продукти в каталога.</p></div>';
 		return;
 	}
 	$imgs = function_exists( 'pr_main_image_ids' ) ? pr_main_image_ids() : array();
-	if ( $pct > 0 ) {
-		echo '<p class="mm-hint">Твоята отстъпка: <strong>' . esc_html( rtrim( rtrim( number_format( $pct, 2, ',', '' ), '0' ), ',' ) ) . '%</strong>. Цените са с включено ДДС, както са крайните ни цени.</p>';
-	}
+	echo '<p class="mm-hint">Цените са с включено ДДС.</p>';
 	if ( ! $preview ) {
 		pt_form_open( 'pt_order_send', 'id="pt-form"' );
 	}
 	echo '<table class="mfd-table mm-table pt-cat" id="pt-tbl"><thead><tr><th></th><th>Продукт</th><th class="num">Крайна цена</th><th class="num">Твоя цена</th>' . ( $preview ? '' : '<th>Брой</th><th class="num">Сума</th>' ) . '</tr></thead><tbody>';
 	foreach ( $rows as $r ) {
-		$mine = pt_partner_price( $r->final_price, $pct );
+		$mine = (float) $r->partner_price;
 		echo '<tr data-price="' . esc_attr( number_format( $mine, 2, '.', '' ) ) . '"><td>' . pt_thumb( isset( $imgs[ (int) $r->id ] ) ? $imgs[ (int) $r->id ] : 0, $r->name ) . '</td><td><div class="mm-title">' . esc_html( $r->name ) . '</div></td>';
-		echo '<td class="num">' . ( $pct > 0 ? '<s>' . esc_html( pt_money( $r->final_price ) ) . '</s>' : esc_html( pt_money( $r->final_price ) ) ) . '</td><td class="num"><strong>' . esc_html( pt_money( $mine ) ) . '</strong></td>';
+		echo '<td class="num">' . ( $mine < (float) $r->final_price ? '<s>' . esc_html( pt_money( $r->final_price ) ) . '</s>' : esc_html( pt_money( $r->final_price ) ) ) . '</td><td class="num"><strong>' . esc_html( pt_money( $mine ) ) . '</strong></td>';
 		if ( ! $preview ) {
 			echo '<td><input class="mfd-field pt-qty" type="number" min="0" max="99999" step="1" inputmode="numeric" name="qty[' . (int) $r->id . ']" aria-label="Брой ' . esc_attr( $r->name ) . '"></td><td class="num pt-line">–</td>';
 		}

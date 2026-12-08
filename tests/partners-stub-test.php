@@ -20,8 +20,8 @@ class DB{public $prefix='wp_';public $users='wp_users';public $insert_id=0;publi
  function __construct(){$this->pdo=new PDO('sqlite::memory:');$this->pdo->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);
   foreach(["CREATE TABLE wp_users(ID INTEGER PRIMARY KEY AUTOINCREMENT,user_login TEXT,user_email TEXT)",
   "CREATE TABLE wp_pr_products(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,final_price REAL,brand TEXT DEFAULT '',active INTEGER DEFAULT 1)",
-  "CREATE TABLE wp_pt_partners(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER UNIQUE,company TEXT,contact TEXT,phone TEXT,discount_pct REAL,active INTEGER,note TEXT,created_at TEXT)",
-  "CREATE TABLE wp_pt_visible(product_id INTEGER PRIMARY KEY)",
+  "CREATE TABLE wp_pt_partners(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER UNIQUE,company TEXT,contact TEXT,phone TEXT,discount_pct REAL DEFAULT 0,active INTEGER,note TEXT,created_at TEXT)",
+  "CREATE TABLE wp_pt_visible(product_id INTEGER PRIMARY KEY,price REAL DEFAULT 0)",
   "CREATE TABLE wp_pt_orders(id INTEGER PRIMARY KEY AUTOINCREMENT,partner_id INTEGER,status TEXT,partner_note TEXT DEFAULT '',admin_note TEXT DEFAULT '',total REAL,created_at TEXT,decided_at TEXT)",
   "CREATE TABLE wp_pt_items(id INTEGER PRIMARY KEY AUTOINCREMENT,order_id INTEGER,product_id INTEGER,name TEXT,qty REAL,list_price REAL,unit_price REAL,sale_id INTEGER)"] as $q)$this->pdo->exec($q);}
  function prepare($q,...$a){if(count($a)==1&&is_array($a[0]))$a=$a[0];$i=0;return preg_replace_callback('/%[sdf]/',function($m)use(&$i,$a){$v=$a[$i++]??'';return $m[0]=='%d'?(int)$v:($m[0]=='%f'?(float)$v:$this->pdo->quote((string)$v));},$q);}
@@ -48,12 +48,14 @@ $ok=0;$bad=0; function t($n,$c){global $ok,$bad;if($c){$ok++;}else{$bad++;echo "
 function run($fn){$GLOBALS['REDIR']='';try{$fn();}catch(Exception $e){} return $GLOBALS['REDIR'];}
 // продукти: 1 видим 100€, 2 видим 19.99€, 3 видим, 4 невидим, 5 без цена, 6 неактивен
 foreach([[1,'Чаша',100,1],[2,'Тениска',19.99,1],[3,'Комплект',50,1],[4,'Скрит',10,1],[5,'Без цена',null,1],[6,'Спрян',10,0]] as $p)$wpdb->insert('wp_pr_products',['id'=>$p[0],'name'=>$p[1],'final_price'=>$p[2],'active'=>$p[3]]);
-foreach([1,2,3,5,6] as $v)$wpdb->insert('wp_pt_visible',['product_id'=>$v]);
-// цени
-t('price 15%',pt_partner_price(100,15)===85.0); t('price rounding',pt_partner_price(19.99,12.5)===17.49); t('price 0%',pt_partner_price(19.99,0)===19.99); t('price clamp',pt_partner_price(10,200)===0.0&&pt_partner_price(10,-5)===10.0);
-t('pct parse',pt_parse_pct('15,5')===15.5&&pt_parse_pct('0')===0.0&&pt_parse_pct('91')===null&&pt_parse_pct('')===null&&pt_parse_pct('abc')===null);
+foreach([[1,80],[2,15.99],[3,40],[5,10],[6,5]] as $v)$wpdb->insert('wp_pt_visible',['product_id'=>$v[0],'price'=>$v[1]]);
+$wpdb->insert('wp_pr_products',['id'=>7,'name'=>'БезПартньорскаЦена','final_price'=>30,'active'=>1]); $wpdb->insert('wp_pt_visible',['product_id'=>7,'price'=>0]);
+$wpdb->insert('wp_pr_products',['id'=>8,'name'=>'ЦенаНадКрайната','final_price'=>30,'active'=>1]); $wpdb->insert('wp_pt_visible',['product_id'=>8,'price'=>35]);
+// цени: ръчна партньорска цена на продукт
+t('no percent helpers left',!function_exists('pt_partner_price')&&!function_exists('pt_parse_pct'));
+t('price parse',pt_parse_price('15,5')===15.5&&pt_parse_price('1 200.50')===1200.5&&pt_parse_price('0')===null&&pt_parse_price('')===null&&pt_parse_price('abc')===null&&pt_parse_price('-3')===null);
 $vis=array_map(fn($p)=>(int)$p->id,pt_visible_products()); sort($vis);
-t('visible: only active+price+flag',$vis===[1,2,3]);
+t('visible: only active+final price+partner price<=final',$vis===[1,2,3]);
 // модули и роля
 $mods=pt_register_modules([]); t('two modules',count($mods)===2&&$mods[1]['capability']==='mfd_partner'&&$mods[0]['capability']==='manage_options');
 t('all partner screens need mfd_partner',count(array_filter($mods[1]['screens'],fn($s)=>$s['capability']==='mfd_partner'))===3);
@@ -61,30 +63,36 @@ t('admin screens need manage_options',count(array_filter($mods[0]['screens'],fn(
 pt_ensure_role(); t('role created',isset($GLOBALS['ROLES']['mfd_partner']));
 // партньор (създаване от админ)
 $GLOBALS['UID']=1;$GLOBALS['CAPS']=['manage_options'];
-$_POST=['id'=>0,'company'=>'Фирма ООД','contact'=>'Иван','phone'=>'088','discount_pct'=>'20','email'=>'p@firma.bg','note'=>''];
+$_POST=['id'=>0,'company'=>'Фирма ООД','contact'=>'Иван','phone'=>'088','email'=>'p@firma.bg','note'=>''];
 $u=run('pt_handle_save_partner'); t('partner created redirect',strpos($u,'pt_ok=created')!==false);
-$pa=$wpdb->get_row("SELECT * FROM wp_pt_partners"); t('partner row',$pa&&(float)$pa->discount_pct===20.0&&(int)$pa->active===1);
+$pa=$wpdb->get_row("SELECT * FROM wp_pt_partners"); t('partner row',$pa&&(int)$pa->active===1);
 t('user with partner role',$GLOBALS['USERMETA'][(int)$pa->user_id]['role']==='mfd_partner');
 t('password one-time stored',isset($GLOBALS['TR']['pt_pw_'.$pa->id]['pw'])&&$GLOBALS['TR']['pt_pw_'.$pa->id]['login']==='p@firma.bg');
-$_POST=['id'=>0,'company'=>'Друга','discount_pct'=>'10','email'=>'p@firma.bg']; t('duplicate email',strpos(run('pt_handle_save_partner'),'e_user')!==false);
-$_POST=['id'=>0,'company'=>'X','discount_pct'=>'95','email'=>'x@x.bg']; t('bad pct rejected',strpos(run('pt_handle_save_partner'),'e_form')!==false);
-$_POST=['id'=>0,'company'=>'','discount_pct'=>'5','email'=>'x@x.bg']; t('no company rejected',strpos(run('pt_handle_save_partner'),'e_form')!==false);
-$_POST=['id'=>0,'company'=>'X','discount_pct'=>'5','email'=>'bad']; t('bad email rejected',strpos(run('pt_handle_save_partner'),'e_form')!==false&&count($wpdb->get_results("SELECT * FROM wp_pt_partners"))===1);
-$_POST=['id'=>$pa->id,'company'=>'Фирма ООД','discount_pct'=>'25','active'=>'1','contact'=>'','phone'=>'','note'=>'']; run('pt_handle_save_partner'); t('edit pct',(float)$wpdb->get_var("SELECT discount_pct FROM wp_pt_partners")===25.0);
+$_POST=['id'=>0,'company'=>'Друга','email'=>'p@firma.bg']; t('duplicate email',strpos(run('pt_handle_save_partner'),'e_user')!==false);
+$_POST=['id'=>0,'company'=>'','email'=>'x@x.bg']; t('no company rejected',strpos(run('pt_handle_save_partner'),'e_form')!==false);
+$_POST=['id'=>0,'company'=>'X','email'=>'bad']; t('bad email rejected',strpos(run('pt_handle_save_partner'),'e_form')!==false&&count($wpdb->get_results("SELECT * FROM wp_pt_partners"))===1);
+$_POST=['id'=>$pa->id,'company'=>'Фирма ООД','active'=>'1','contact'=>'','phone'=>'','note'=>'']; run('pt_handle_save_partner'); t('edit saved',(int)$wpdb->get_var("SELECT active FROM wp_pt_partners")===1);
 $_POST=['id'=>$pa->id]; t('reset pw',strpos(run('pt_handle_reset_pw'),'pt_ok=pw')!==false&&isset($GLOBALS['USERMETA'][(int)$pa->user_id]['pw']));
-$_POST=['id'=>$pa->id,'company'=>'Фирма ООД','discount_pct'=>'20','active'=>'1']; run('pt_handle_save_partner');
+$_POST=['id'=>$pa->id,'company'=>'Фирма ООД','active'=>'1']; run('pt_handle_save_partner');
 // не-админ не може да пази партньори
-$GLOBALS['UID']=7;$GLOBALS['CAPS']=['mfd_partner']; $_POST=['id'=>0,'company'=>'Z','discount_pct'=>'1','email'=>'z@z.bg']; t('partner cannot admin',strpos(run('pt_handle_save_partner'),'e_perm')!==false);
-// видимост
-$GLOBALS['UID']=1;$GLOBALS['CAPS']=['manage_options']; $_POST=['vis'=>[1=>'1',3=>'1',999=>'1']]; run('pt_handle_save_visible'); $v=array_map('intval',$wpdb->get_col("SELECT product_id FROM wp_pt_visible ORDER BY product_id")); t('visibility saved, ghost ignored',$v===[1,3]);
-$_POST=['vis'=>[1=>'1',2=>'1',3=>'1']]; run('pt_handle_save_visible');
+$GLOBALS['UID']=7;$GLOBALS['CAPS']=['mfd_partner']; $_POST=['id'=>0,'company'=>'Z','email'=>'z@z.bg']; t('partner cannot admin',strpos(run('pt_handle_save_partner'),'e_perm')!==false);
+// видимост с ръчни цени
+$GLOBALS['UID']=1;$GLOBALS['CAPS']=['manage_options'];
+$_POST=['vis'=>[1=>'1',3=>'1',999=>'1'],'pp'=>[1=>'80',3=>'40,50',999=>'5']]; run('pt_handle_save_visible'); $v=array_map('intval',$wpdb->get_col("SELECT product_id FROM wp_pt_visible ORDER BY product_id")); t('visibility saved, ghost ignored',$v===[1,3]);
+t('manual price saved (comma ok)',(float)$wpdb->get_var("SELECT price FROM wp_pt_visible WHERE product_id=3")===40.5);
+$_POST=['vis'=>[1=>'1',2=>'1'],'pp'=>[1=>'80']]; t('checked without price rejected',strpos(run('pt_handle_save_visible'),'e_price')!==false&&array_map('intval',$wpdb->get_col("SELECT product_id FROM wp_pt_visible ORDER BY product_id"))===[1,3]);
+$_POST=['vis'=>[1=>'1'],'pp'=>[1=>'100.01']]; t('price above final rejected, nothing changed',strpos(run('pt_handle_save_visible'),'e_price')!==false&&(float)$wpdb->get_var("SELECT price FROM wp_pt_visible WHERE product_id=1")===80.0);
+$_POST=['vis'=>[5=>'1'],'pp'=>[5=>'5']]; t('product without final price rejected',strpos(run('pt_handle_save_visible'),'e_price')!==false);
+$_POST=['vis'=>[1=>'1'],'pp'=>[1=>'0']]; t('zero price rejected',strpos(run('pt_handle_save_visible'),'e_price')!==false);
+ob_start();pt_screen_products();$h=ob_get_clean(); t('products screen has price inputs',strpos($h,'name="pp[1]"')!==false&&strpos($h,'value="80.00"')!==false&&strpos($h,'name="pp[3]"')!==false);
+$_POST=['vis'=>[1=>'1',2=>'1',3=>'1'],'pp'=>[1=>'80',2=>'15.99',3=>'40']]; run('pt_handle_save_visible'); t('three visible again',count(pt_visible_products())===3);
 // поръчка от партньор
 $GLOBALS['UID']=(int)$pa->user_id;$GLOBALS['CAPS']=['mfd_partner'];
 $_POST=['qty'=>[1=>'3',2=>'2.9',3=>'0',4=>'5',5=>'1',999=>'1'],'note'=>'бързо'];
 $u=run('pt_handle_order_send'); t('order sent',strpos($u,'pt_ok=sent')!==false&&strpos($u,'/partner/my-order')!==false);
 $o=$wpdb->get_row("SELECT * FROM wp_pt_orders"); $its=pt_order_items($o->id);
 t('only visible+positive items',count($its)===2);
-t('server-side price: 100-20%',(float)$its[0]->unit_price===80.0&&(float)$its[0]->list_price===100.0&&(float)$its[0]->qty===3.0);
+t('server-side manual price 80 of 100',(float)$its[0]->unit_price===80.0&&(float)$its[0]->list_price===100.0&&(float)$its[0]->qty===3.0);
 t('qty floored 2.9 -> 2 at 15.99',(float)$its[1]->qty===2.0&&(float)$its[1]->unit_price===15.99);
 t('total',abs((float)$o->total-(3*80+2*15.99))<1e-6&&$o->status==='new'&&$o->partner_note==='бързо');
 t('admin mailed',count($GLOBALS['MAIL'])===1&&strpos($GLOBALS['MAIL'][0][2],'/partners/order')!==false);
@@ -97,7 +105,7 @@ ob_start();pt_screen_catalog();$h=ob_get_clean();
 t('catalog shows partner price & strikethrough',strpos($h,'<s>100,00 €</s>')!==false&&strpos($h,'<strong>80,00 €</strong>')!==false&&strpos($h,'name="qty[1]"')!==false);
 t('catalog hides non-visible',strpos($h,'Скрит')===false&&strpos($h,'Без цена')===false&&strpos($h,'Спрян')===false&&strpos($h,'Чаша')!==false);
 t('catalog has form + total js',strpos($h,'name="action" value="pt_order_send"')!==false&&strpos($h,'pt-sum')!==false);
-t('catalog shows discount %',strpos($h,'20%')!==false);
+t('catalog has no discount percent text',strpos($h,'отстъпка')===false);
 ob_start();pt_screen_my();$h=ob_get_clean(); t('my orders lists',strpos($h,'Чака одобрение')!==false);
 $_GET=['id'=>$o->id]; ob_start();pt_screen_my_order();$h=ob_get_clean(); t('my order detail + cancel',strpos($h,'Заявка №'.$o->id)!==false&&strpos($h,'pt_order_cancel')!==false);
 // чужда заявка не се вижда
@@ -106,7 +114,7 @@ $wpdb->insert('wp_pt_orders',['partner_id'=>$other,'status'=>'new','total'=>10,'
 $_GET=['id'=>$oo]; ob_start();pt_screen_my_order();$h=ob_get_clean(); t('foreign order hidden',strpos($h,'не е намерена')!==false&&strpos($h,'Чаша')===false);
 $_POST=['id'=>$oo]; t('cannot cancel foreign',strpos(run('pt_handle_order_cancel'),'e_gone')!==false&&$wpdb->get_var("SELECT status FROM wp_pt_orders WHERE id=$oo")==='new');
 // админ-преглед на каталога
-$GLOBALS['UID']=1;$GLOBALS['CAPS']=['manage_options','mfd_partner']; ob_start();pt_screen_catalog();$h=ob_get_clean(); t('admin preview no form',strpos($h,'Преглед от администратор')!==false&&strpos($h,'pt_order_send')===false&&strpos($h,'<s>')===false);
+$GLOBALS['UID']=1;$GLOBALS['CAPS']=['manage_options','mfd_partner']; ob_start();pt_screen_catalog();$h=ob_get_clean(); t('admin preview no form',strpos($h,'Преглед от администратор')!==false&&strpos($h,'pt_order_send')===false);
 // одобряване
 $_POST=['id'=>$o->id]; $u=run('pt_handle_approve');
 t('approve ok',strpos($u,'pt_ok=approved')!==false&&$wpdb->get_var("SELECT status FROM wp_pt_orders WHERE id={$o->id}")==='approved');
@@ -132,7 +140,7 @@ $_POST=['id'=>$o4->id]; t('cannot cancel twice',strpos(run('pt_handle_order_canc
 $wpdb->query("UPDATE wp_pr_products SET final_price=999 WHERE id=1"); t('price snapshot kept',(float)pt_order_items($o->id)[0]->unit_price===80.0);
 // администраторски екрани
 $GLOBALS['UID']=1;$GLOBALS['CAPS']=['manage_options']; $_GET=['status'=>'all']; ob_start();pt_screen_orders();$h=ob_get_clean(); t('orders list',strpos($h,'Фирма ООД')!==false&&strpos($h,'Одобрена')!==false);
-ob_start();pt_screen_list();$h=ob_get_clean(); t('partners list shows company',strpos($h,'Фирма ООД')!==false&&strpos($h,'20%')!==false);
+ob_start();pt_screen_list();$h=ob_get_clean(); t('partners list shows company',strpos($h,'Фирма ООД')!==false&&strpos($h,'Отстъпка')===false);
 ob_start();pt_screen_products();$h=ob_get_clean(); t('products screen: no-price disabled',strpos($h,'name="vis[5]" value="1" disabled')!==false&&strpos($h,'name="vis[1]" value="1" checked')!==false);
 $GLOBALS['TR']['pt_pw_'.$pa->id]=['login'=>'p@firma.bg','pw'=>'S3cret']; $_GET=['id'=>$pa->id]; ob_start();pt_screen_edit();$h=ob_get_clean(); t('password shown once',strpos($h,'S3cret')!==false&&!isset($GLOBALS['TR']['pt_pw_'.$pa->id]));
 ob_start();pt_screen_edit();$h2=ob_get_clean(); t('password gone second time',strpos($h2,'S3cret')===false);

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Partners
  * Description: Партньорска програма за Mservice Frontdesk: партньорите влизат с акаунт, виждат готовите продукти с крайна и партньорска цена (с отстъпка) и подават заявки; ти ги одобряваш и стават продажби. Нужни: Продукция, Продажби (за одобряване).
- * Version: 0.1.0
+ * Version: 0.2.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 define( 'PT_VERSION', '0.1.0' );
-define( 'PT_DB_VERSION', '1' );
+define( 'PT_DB_VERSION', '2' );
 define( 'PT_DIR', plugin_dir_path( __FILE__ ) );
 define( 'PT_URI', plugin_dir_url( __FILE__ ) );
 
