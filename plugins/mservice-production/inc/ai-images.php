@@ -200,6 +200,9 @@ function pr_ai_read_upload( $field, $out_field ) {
 		return null;
 	}
 	$f = $_FILES[ $field ];
+	if ( UPLOAD_ERR_NO_FILE === (int) $f['error'] ) {
+		return null; // празно поле за файл (браузърът го изпраща като error=4) = няма качен файл, не грешка
+	}
 	if ( UPLOAD_ERR_OK !== (int) $f['error'] || (int) $f['size'] <= 0 || (int) $f['size'] > PR_AI_MAX_BYTES ) {
 		return false;
 	}
@@ -350,6 +353,11 @@ function pr_handle_gen_image() {
 		$srcs = pr_product_source_photos( $pid );
 		$path = $src > 0 && isset( $srcs[ $src ] ) ? get_attached_file( $src ) : '';
 		$ref  = $path && is_readable( $path ) ? pr_ai_file_part( file_get_contents( $path ), 'ref_image', 'image[]' ) : false;
+		if ( ! $ref && $src > 0 && isset( $srcs[ $src ] ) && function_exists( 'image_get_intermediate_size' ) && $path ) { // оригиналът е твърде голям/неподходящ: пробвай „large“
+			$im = image_get_intermediate_size( $src, 'large' );
+			$p2 = is_array( $im ) && ! empty( $im['file'] ) ? dirname( $path ) . '/' . $im['file'] : '';
+			$ref = $p2 && is_readable( $p2 ) ? pr_ai_file_part( file_get_contents( $p2 ), 'ref_image', 'image[]' ) : false;
+		}
 	}
 	if ( ! $ref ) {
 		pr_ai_finish( 'e_aiimg', $args );

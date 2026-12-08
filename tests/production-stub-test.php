@@ -311,4 +311,10 @@ $HTTPCALLS=[];$_POST=['pr'=>(string)$pid,'scene'=>'1','extra'=>'','size_once'=>'
 $VROWS[21]->mphoto=801;$VROWS[22]->photo_id=802;
 $wpdb->t['product_lines'][]=(object)['id'=>990,'product_id'=>$pid,'kind'=>'model','ref_id'=>77,'qty'=>1,'label'=>'','rate'=>0];
 $ph=pr_product_source_photos($pid); t('source photos include model variants (own photo wins, material photo fallback)',isset($ph[801])&&isset($ph[802])&&strpos($ph[802],'Черен / M')!==false);
+// празни полета за файл, както ги праща истински браузър (error=4)
+copy($tmp1,sys_get_temp_dir().'/att-801.jpg');
+$HTTPCALLS=[];$_FILES=['ref_image'=>['name'=>'','tmp_name'=>'','error'=>4,'size'=>0],'design_image'=>['name'=>'','tmp_name'=>'','error'=>4,'size'=>0]];
+$_POST=['pr'=>(string)$pid,'scene'=>'1','src_att'=>'801'];$u=call('pr_handle_gen_image');
+t('empty file inputs (error=4) are "no file": source photo used, no design error',strpos($u,'e_aiimg')===false&&strpos($u,'e_aidesign')===false);
+$_FILES=['ref_image'=>['name'=>'','tmp_name'=>'','error'=>4,'size'=>0]];$_POST=['pr'=>(string)$pid,'scene'=>'1'];$u=call('pr_handle_gen_image');t('no upload and no chosen photo -> e_aiimg',strpos($u,'e_aiimg')!==false);
 echo "ok=$ok bad=$bad\n";
