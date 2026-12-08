@@ -13,7 +13,8 @@ function mfd_dispatch() {
 	}
 	global $wp;
 	$request = isset( $wp->request ) ? (string) $wp->request : '';
-	if ( ! current_user_can( 'mfd_use' ) ) {
+	// mfd_partner: външен партньор – влиза в обвивката, но вижда само модулите, чиито права има (останалите искат mfd_use).
+	if ( ! current_user_can( 'mfd_use' ) && ! current_user_can( 'mfd_partner' ) ) {
 		status_header( 403 );
 		mfd_shell( 'Нямате достъп', function () {
 			echo '<div class="mfd-alert mfd-alert-err">Профилът ви няма достъп до Frontdesk. Свържете се с администратор.</div>';
@@ -34,6 +35,13 @@ function mfd_dispatch() {
 			mfd_shell( 'Табло', 'mfd_view_dashboard', $modules, 'dashboard' );
 			break;
 		case 'modules':
+			if ( ! current_user_can( 'mfd_use' ) ) { // външен партньор не вижда вътрешния списък с модули
+				status_header( 403 );
+				mfd_shell( 'Нямате достъп', function () {
+					echo '<div class="mfd-alert mfd-alert-err">Нямате право да виждате този екран.</div>';
+				}, $modules, '' );
+				break;
+			}
 			mfd_shell( 'Модули', 'mfd_view_modules', $modules, 'modules' );
 			break;
 		case 'screen':

@@ -110,6 +110,16 @@ t('modules page problems', strpos($o,'няма нито един валиден 
 t('security headers', isset(mfd_security_headers()['X-Frame-Options']));
 t('robots', strpos(mfd_robots_txt(),'Disallow: /')!==false && mfd_robots([])['noindex']===true);
 
+// --- партньор: само mfd_partner, без mfd_use
+add_filter('mfd_modules',function($m){ $m[]=['slug'=>'par','title'=>'Каталог','capability'=>'mfd_partner','screens'=>[['slug'=>'c','title'=>'Каталог','callback'=>function(){echo 'PCAT';}]]]; return $m;});
+mfd_get_modules(false,true);
+$GLOBALS['caps']=['mfd_partner']; $GLOBALS['qv']=[]; $GLOBALS['status']=200; $o=disp();
+t('partner enters shell',$GLOBALS['status']===200&&strpos($o,'Каталог')!==false&&strpos($o,'Мат')===false&&strpos($o,'Таен')===false);
+$GLOBALS['qv']=['mfd_module'=>'par','mfd_screen'=>'c']; $o=disp(); t('partner sees own module',strpos($o,'PCAT')!==false);
+$GLOBALS['qv']=['mfd_module'=>'mat','mfd_screen'=>'ok']; $GLOBALS['status']=200; $o=disp(); t('partner blocked from staff module',$GLOBALS['status']===403&&strpos($o,'HELLO')===false);
+$GLOBALS['qv']=['mfd_module'=>'frontdesk','mfd_screen'=>'modules']; $GLOBALS['status']=200; $o=disp(); t('partner no modules page',$GLOBALS['status']===403&&strpos($o,'Пропуснати')===false&&strpos($o,'Модул')===false||$GLOBALS['status']===403);
+$GLOBALS['qv']=[];
+
 // --- меню: акордеон и любими
 $GLOBALS['caps']=['mfd_use','manage_options','read'];
 $mods=[['slug'=>'a','title'=>'Алфа','icon'=>'A','capability'=>'read','screens'=>[['slug'=>'s1','title'=>'Екран 1','capability'=>''],['slug'=>'s2','title'=>'Таен','capability'=>'nope']]],
