@@ -190,7 +190,7 @@ $OPT['pr_ai_key']='sk-test-ABCD1234';
 $u=call('pr_handle_gen_image');t('ai: generated, stored, first is main',strpos($u,'pr_ok=saved')!==false&&count($wpdb->t['product_images'])===1&&reset($wpdb->t['product_images'])->is_main===1&&reset($wpdb->t['product_images'])->attachment_id>100);
 [$url,$args]=$HTTPCALLS[0];$bd=$args['body'];
 t('ai: request = images/edits, bearer, multipart',$url==='https://api.openai.com/v1/images/edits'&&$args['headers']['Authorization']==='Bearer sk-test-ABCD1234'&&strpos($args['headers']['Content-Type'],'multipart/form-data; boundary=')===0);
-t('ai: body has model, prompt (+extra), size, quality, one image[]',strpos($bd,'name="model"')!==false&&strpos($bd,'gpt-image-2.5-flare')!==false&&strpos($bd,'Additional instructions: on wood')!==false&&strpos($bd,'name="size"')!==false&&substr_count($bd,'name="image[]"')===1&&strpos($bd,'blank product')===false);
+t('ai: body has model, prompt (+extra), size, quality, one image[]',strpos($bd,'name="model"')!==false&&strpos($bd,'gpt-image-2.5-flare')!==false&&strpos($bd,'Additional instructions from the shop owner (they take priority over the style and scene above): on wood')!==false&&strpos($bd,'name="size"')!==false&&substr_count($bd,'name="image[]"')===1&&strpos($bd,'blank product')===false);
 $_FILES=['ref_image'=>$fl($tmp1),'design_image'=>$fl($tmp2,'d.png')];$HTTPCALLS=[];$_POST=['pr'=>(string)$pid];
 $u=call('pr_handle_gen_image');$bd=$HTTPCALLS[0][1]['body'];
 t('ai: with design -> two image[] and design prompt; second image is not main',substr_count($bd,'name="image[]"')===2&&strpos($bd,'image 2 is the artwork')!==false&&count($wpdb->t['product_images'])===2&&array_values($wpdb->t['product_images'])[1]->is_main===0);
@@ -241,8 +241,9 @@ $wpdb->t['products'][$pid]->brand='Brandero';$c1=$mk(1);$c2=$mk(2);$c3=$mk(3);
 t('brand: Brandero is corporate/tight, not family',strpos($c1,'Brand: Brandero')!==false&&strpos($c1,'corporate')!==false&&strpos($c1,'family-oriented')===false&&strpos($c2,'office desk')!==false&&strpos($c3,'close-up')!==false);
 $wpdb->t['products'][$pid]->brand='Друг';$d1=$mk(1);t('brand: unknown brand -> generic style',strpos($d1,'professional e-commerce look')!==false&&strpos($d1,'Euforia')===false);
 $wpdb->t['products'][$pid]->brand='';$d1=$mk(9);t('brand: no brand, scene clamped to 3 not crash',strpos($d1,'Scene: Detail shot')!==false);
-$d0=$mk(0);t('scene 0 clamps to 1',strpos($d0,'Scene: Studio shot')!==false);
-$d1=$mk(1,'blue ribbon');t('extra instruction appended',strpos($d1,'Additional instructions: blue ribbon')!==false);
+$d0=$mk(0,'студийна снимка, А4 щампа');t('scene 0 = own text only: no brand scene, owner text kept',strpos($d0,'Scene:')===false&&strpos($d0,'Style:')===false&&strpos($d0,'Instructions from the shop owner')!==false&&strpos($d0,'А4 щампа')!==false);
+$d9=$mk(9);
+$d1=$mk(1,'blue ribbon');t('extra instruction appended',strpos($d1,'Additional instructions from the shop owner')!==false&&strpos($d1,'blue ribbon')!==false);
 // запис на настройки по бранд + презаписване
 $_POST=['pr'=>(string)$pid,'ai_key'=>'','ai_model'=>'','ai_quality'=>'low','ai_size'=>'1024x1024','ai_style'=>['Euforia'=>['style'=>'My own euforia mood','scene'=>[1=>'S1 custom',2=>'',3=>'']],'Хакер'=>['style'=>'bad','scene'=>[1=>'x']],'__none'=>['style'=>'no brand mood','scene'=>[2=>'nb2']]]];
 call('pr_handle_save_ai');$st=get_option('pr_ai_styles');
@@ -257,7 +258,7 @@ t('ajax failure -> JSON with reason',$JSON['ok']===false&&$JSON['code']==='e_aif
 $HTTP=function($u,$a){return ['code'=>200,'body'=>json_encode(['data'=>[['b64_json'=>base64_encode(file_get_contents(sys_get_temp_dir().'/__png'))]]])];};
 $_FILES=[];$_POST=['pr'=>(string)$pid,'pr_ajax'=>'1'];$u=call('pr_handle_gen_image');t('ajax without image -> JSON e_aiimg',$JSON['code']==='e_aiimg'&&$JSON['ok']===false);
 $_GET=['pr'=>(string)$pid];ob_start();pr_screen_images();$h=ob_get_clean();
-t('screen: 3 scene buttons + all button + status + brand styles editor',substr_count($h,'name="scene" value=')===3&&strpos($h,'pr-gen-all')!==false&&strpos($h,'pr-gen-status')!==false&&strpos($h,'name="ai_style[Euforia][style]"')!==false&&strpos($h,'name="ai_style[__none][style]"')!==false&&strpos($h,'name="ai_style[Brandero][scene][3]"')!==false);
+t('screen: 3 scene buttons + all button + status + brand styles editor',substr_count($h,'name="scene" value=')===4&&strpos($h,'name="size_once"')!==false&&strpos($h,'value="0"')!==false&&strpos($h,'pr-gen-all')!==false&&strpos($h,'pr-gen-status')!==false&&strpos($h,'name="ai_style[Euforia][style]"')!==false&&strpos($h,'name="ai_style[__none][style]"')!==false&&strpos($h,'name="ai_style[Brandero][scene][3]"')!==false);
 // екран
 ob_start();$_GET=['pr'=>(string)$pid];pr_screen_images();$h=ob_get_clean();
 t('ai screen: gallery, form multipart, settings, key not echoed',strpos($h,'class="pr-shot"')!==false&&strpos($h,'enctype="multipart/form-data"')!==false&&strpos($h,'name="ref_image"')!==false&&strpos($h,'sk-test-ABCD1234')===false&&strpos($h,'…1234')!==false&&strpos($h,'name="ai_model"')!==false);
@@ -300,4 +301,14 @@ $_POST=['name'=>'Комплект с тениска','markup'=>'0','final'=>'','
 t('model product cannot go into a kit',strpos($u,'e_modelkit')!==false);
 $wpdb->t['product_lines'][]=(object)['id'=>999,'product_id'=>1,'kind'=>'product','ref_id'=>1,'qty'=>1,'label'=>'','rate'=>0];
 $h=pr_ref_datalist(0); t('datalist offers no model product as kit component',strpos($h,'Продукт#'.$tid)===false);
+// --- генериране със свой текст, формат и снимки от модел
+$OPT['pr_ai_key']='sk-test-ABCD1234';$OPT['pr_ai_day']=['d'=>gmdate('Y-m-d'),'n'=>0];
+$HTTP=function($u,$a){return ['code'=>200,'body'=>json_encode(['data'=>[['b64_json'=>base64_encode(file_get_contents(sys_get_temp_dir().'/__png'))]]])];};
+$HTTPCALLS=[];$_FILES=['ref_image'=>$fl($tmp1)];$_POST=['pr'=>(string)$pid,'scene'=>'0','extra'=>'Studio photo of the t-shirt','size_once'=>'1024x1536'];$u=call('pr_handle_gen_image');$bd=$HTTPCALLS[0][1]['body']??'';
+t('ai: own-text mode sent, size override 1024x1536',strpos($u,'pr_ok=saved')!==false&&strpos($bd,'Studio photo of the t-shirt')!==false&&strpos($bd,'1024x1536')!==false&&strpos($bd,'Scene:')===false);
+$HTTPCALLS=[];$_POST=['pr'=>(string)$pid,'scene'=>'0','extra'=>''];$u=call('pr_handle_gen_image');t('ai: own-text mode without text refused, no HTTP',strpos($u,'e_aitext')!==false&&!$HTTPCALLS);
+$HTTPCALLS=[];$_POST=['pr'=>(string)$pid,'scene'=>'1','extra'=>'','size_once'=>'999x999'];$u=call('pr_handle_gen_image');t('ai: bad size ignored (falls back to settings)',strpos($u,'pr_ok=saved')!==false&&strpos($HTTPCALLS[0][1]['body'],'999x999')===false);
+$VROWS[21]->mphoto=801;$VROWS[22]->photo_id=802;
+$wpdb->t['product_lines'][]=(object)['id'=>990,'product_id'=>$pid,'kind'=>'model','ref_id'=>77,'qty'=>1,'label'=>'','rate'=>0];
+$ph=pr_product_source_photos($pid); t('source photos include model variants (own photo wins, material photo fallback)',isset($ph[801])&&isset($ph[802])&&strpos($ph[802],'Черен / M')!==false);
 echo "ok=$ok bad=$bad\n";

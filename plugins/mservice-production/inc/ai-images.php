@@ -16,6 +16,7 @@ unset( $pr_a );
 
 add_filter( 'pr_messages', 'pr_ai_messages' );
 function pr_ai_messages( $m ) {
+	$m['e_aitext'] = 'За „Само със свой текст“ напиши указанията в полето.';
 	return $m + array(
 		'e_aikey'   => 'Няма записан OpenAI ключ. Добавете го в „Настройки на AI“ по-долу.',
 		'e_aiimg'   => 'Качете снимка на артикула (JPG, PNG или WebP, до 8 MB).',
@@ -124,6 +125,12 @@ function pr_ai_brand_config( $brand ) {
 }
 
 function pr_ai_build_prompt( $product_name, $brand, $scene, $has_design, $extra ) {
+	if ( 0 === (int) $scene ) { // само със свой текст: без автоматичния стил и сцена на бранда
+		return pr_ai_default_prompt( $has_design )
+			. ' Product: ' . $product_name . '.'
+			. ' Instructions from the shop owner, follow them exactly and they take priority over anything above: ' . mb_substr( $extra, 0, 600 )
+			. ' No watermark and no added text or logos other than those already on the product or in the supplied artwork.';
+	}
 	$cfg = pr_ai_brand_config( $brand );
 	$scene = isset( $cfg['scenes'][ $scene ] ) ? (int) $scene : 1;
 	return pr_ai_default_prompt( $has_design )
@@ -131,7 +138,7 @@ function pr_ai_build_prompt( $product_name, $brand, $scene, $has_design, $extra 
 		. ' Style: ' . $cfg['style']
 		. ' Scene: ' . $cfg['scenes'][ $scene ]
 		. ' No watermark and no added text or logos other than those already on the product.'
-		. ( '' !== $extra ? ' Additional instructions: ' . mb_substr( $extra, 0, 600 ) : '' );
+		. ( '' !== $extra ? ' Additional instructions from the shop owner (they take priority over the style and scene above): ' . mb_substr( $extra, 0, 600 ) : '' );
 }
 
 /** multipart/form-data: WordPress няма помощник за това. Връща [body, boundary]. */
@@ -148,12 +155,15 @@ function pr_ai_multipart( array $fields, array $files ) {
 }
 
 /** Връща array( 'ok' => bool, 'bytes' => PNG|null, 'err' => string ). */
-function pr_ai_request( array $files, $prompt ) {
+function pr_ai_request( array $files, $prompt, $size = '' ) {
 	$key = pr_ai_key();
 	if ( '' === $key ) {
 		return array( 'ok' => false, 'bytes' => null, 'err' => 'Няма ключ.' );
 	}
 	$st = pr_ai_settings();
+	if ( in_array( $size, array( '1024x1024', '1536x1024', '1024x1536' ), true ) ) {
+		$st['size'] = $size; // формат само за тази снимка
+	}
 	list( $body, $boundary ) = pr_ai_multipart(
 		array( 'model' => $st['model'], 'prompt' => $prompt, 'size' => $st['size'], 'quality' => $st['quality'], 'n' => '1' ),
 		$files
@@ -220,6 +230,16 @@ function pr_product_source_photos( $product_id ) {
 		return $out;
 	}
 	foreach ( pr_product_lines( $product_id ) as $l ) {
+		if ( 'model' === $l->kind ) { // избираем модел (тениска): снимките на неговите варианти (по цвят)
+			foreach ( pr_model_variants( (int) $l->ref_id ) as $r ) {
+				$own = isset( $r->photo_id ) ? (int) $r->photo_id : 0;
+				$att = $own > 0 ? $own : ( isset( $r->mphoto ) ? (int) $r->mphoto : 0 );
+				if ( $att > 0 && ! isset( $out[ $att ] ) && count( $out ) < 40 ) {
+					$out[ $att ] = $r->mname . ( '' !== (string) $r->label ? ' · ' . $r->label : '' );
+				}
+			}
+			continue;
+		}
 		if ( 'variant' !== $l->kind ) {
 			continue;
 		}
@@ -340,11 +360,14 @@ function pr_handle_gen_image() {
 	}
 	$files  = $design ? array( $ref, $design ) : array( $ref );
 	$extra  = trim( sanitize_textarea_field( (string) pr_post( 'extra' ) ) );
-	$scene  = max( 1, min( 3, (int) pr_post( 'scene', 1 ) ) );
+	$scene  = max( 0, min( 3, (int) pr_post( 'scene', 1 ) ) );
+	if ( 0 === $scene && '' === $extra ) {
+		pr_ai_finish( 'e_aitext', $args );
+	}
 	$prompt = pr_ai_build_prompt( (string) $prod->name, (string) $prod->brand, $scene, (bool) $design, $extra );
 
 	pr_ai_count_use(); // броим и неуспешните опити: заявката може да е таксувана
-	$res = pr_ai_request( $files, $prompt );
+	$res = pr_ai_request( $files, $prompt, trim( (string) pr_post( 'size_once', '' ) ) );
 	if ( ! $res['ok'] ) {
 		set_transient( 'pr_ai_err_' . get_current_user_id(), $res['err'], 300 );
 		pr_ai_finish( 'e_aifail', $args );
@@ -359,7 +382,7 @@ function pr_handle_gen_image() {
 		'product_id'    => $pid,
 		'attachment_id' => $att,
 		'is_main'       => $has_main ? 0 : 1,
-		'prompt'        => mb_substr( $labels[ $scene ] . ( '' !== $extra ? ': ' . $extra : '' ), 0, 600 ),
+		'prompt'        => mb_substr( ( 0 === $scene ? 'Свой текст' : $labels[ $scene ] ) . ( '' !== $extra ? ': ' . $extra : '' ), 0, 600 ),
 		'created_at'    => current_time( 'mysql' ),
 	) );
 	pr_ai_finish( 'saved', $args );
@@ -494,13 +517,15 @@ function pr_screen_images() {
 	}
 	echo '<label>' . ( $srcs ? 'Или качете друга снимка на артикула' : 'Снимка на артикула (празния)' ) . '<input class="mfd-field" type="file" name="ref_image" accept="image/jpeg,image/png,image/webp"' . ( $srcs ? '' : ' required' ) . '></label>';
 	echo '<label>Дизайн / лого (по избор)<input class="mfd-field" type="file" name="design_image" accept="image/jpeg,image/png,image/webp"></label>';
-	echo '<label class="mm-wide">Допълнителни указания (по избор, по-добре на английски)<textarea class="mfd-field" name="extra" rows="2" maxlength="600" placeholder="напр. on a wooden table, warm light"></textarea></label></div>';
+	echo '<label class="mm-wide">Твой текст към снимката (по избор; може и на български, но на английски излиза по-точно)<textarea class="mfd-field" name="extra" rows="3" maxlength="600" placeholder="напр. Studio photo of the t-shirt, the uploaded artwork printed large on the chest (A4 size), plain light background"></textarea></label>';
+	echo '<label>Формат само на тази снимка<select class="mfd-field" name="size_once"><option value="">както в настройките</option><option value="1024x1536">портрет (подходящ за тениска и А4)</option><option value="1536x1024">пейзаж</option><option value="1024x1024">квадрат</option></select></label></div>';
 	$bname = '' !== (string) $p->brand ? (string) $p->brand : 'без бранд';
 	echo '<p class="mm-hint">Стил по бранд: <strong>' . esc_html( $bname ) . '</strong> – фонът, настроението и сцените се взимат автоматично (променят се в „Настройки на AI“). Всяка сцена е отделно генериране и се таксува отделно.</p>';
 	echo '<div class="pr-scenes">';
 	foreach ( pr_ai_scene_labels() as $n => $lb ) {
 		echo '<button class="mfd-btn mm-alt pr-gen-one" type="submit" name="scene" value="' . (int) $n . '">' . esc_html( $lb ) . '</button>';
 	}
+	echo '<button class="mfd-btn pr-gen-one" type="submit" name="scene" value="0" title="Само твоят текст, без автоматичния стил на бранда">Само със свой текст</button>';
 	echo '<button class="mfd-btn pr-gen-all" type="button" hidden>И трите (по ред)</button></div><div class="pr-gen-status" aria-live="polite"></div></form>';
 
 	$st = pr_ai_settings();
