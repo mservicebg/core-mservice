@@ -31,7 +31,7 @@ function pt_thumb( $attachment_id, $alt = '' ) {
 	if ( ! $img ) {
 		return '<span class="pt-nophoto">–</span>';
 	}
-	return '<a href="' . esc_url( $full ? $full : $img ) . '" target="_blank" rel="noopener"><img class="pt-img" src="' . esc_url( $img ) . '" alt="' . esc_attr( $alt ) . '" loading="lazy" width="72" height="72"></a>';
+	return '<a class="pt-zoom" href="' . esc_url( $full ? $full : $img ) . '" target="_blank" rel="noopener"><img class="pt-img" src="' . esc_url( $img ) . '" alt="' . esc_attr( $alt ) . '" loading="lazy" width="72" height="72"></a>';
 }
 
 function pt_order_table( $items, $show_list = true ) {

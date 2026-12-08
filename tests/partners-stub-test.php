@@ -171,4 +171,6 @@ $_POST=['qty'=>[9=>'4']]; t('plain qty for model product -> empty',strpos(run('p
 $GLOBALS['UID']=1;$GLOBALS['CAPS']=['manage_options']; $_POST=['id'=>$om->id]; run('pt_handle_approve');
 $m=array_values(array_filter(array_slice($GLOBALS['SALES'],$n0),fn($a)=>$a['product_id']==9));
 t('sales get chosen variant',count($m)===3&&$m[0]['variant_id']===501&&$m[1]['variant_id']===503&&$m[2]['variant_id']===504&&$m[0]['price']==28.0);
+$th=pt_thumb(5,'x'); t('thumb is a zoom link to the full image (hover popup / lightbox)',strpos($th,'class="pt-zoom"')!==false&&strpos($th,'href=')!==false&&strpos($th,'class="pt-img"')!==false);
+t('pt.js and popup css shipped',is_file(__DIR__.'/../plugins/mservice-partners/assets/pt.js')&&strpos(file_get_contents(__DIR__.'/../plugins/mservice-partners/assets/pt.css'),'.pt-tip')!==false&&strpos(file_get_contents(__DIR__.'/../plugins/mservice-partners/mservice-partners.php'),"assets/pt.js")!==false);
 echo "ok=$ok bad=$bad\n";
