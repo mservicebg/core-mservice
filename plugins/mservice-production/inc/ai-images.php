@@ -61,6 +61,26 @@ function pr_ai_count_use() {
 	update_option( 'pr_ai_day', array( 'd' => gmdate( 'Y-m-d' ), 'n' => pr_ai_used_today() + 1 ), false );
 }
 
+/** Запазени текстове към снимките (най-новите първи, до 30): array( array( t, pid ) ). */
+function pr_ai_texts() {
+	$v = get_option( 'pr_ai_texts', array() );
+	return is_array( $v ) ? $v : array();
+}
+
+function pr_ai_text_save( $text, $pid ) {
+	$text = trim( (string) $text );
+	if ( '' === $text ) {
+		return;
+	}
+	$out = array( array( 't' => mb_substr( $text, 0, 600 ), 'pid' => (int) $pid ) );
+	foreach ( pr_ai_texts() as $x ) {
+		if ( isset( $x['t'] ) && $x['t'] !== $text && count( $out ) < 30 ) {
+			$out[] = $x;
+		}
+	}
+	update_option( 'pr_ai_texts', $out, false );
+}
+
 function pr_ai_default_prompt( $has_design ) {
 	if ( $has_design ) {
 		return 'Create a realistic, high-quality product photo for an online shop. Image 1 is the blank product, image 2 is the artwork/design. '
@@ -374,6 +394,7 @@ function pr_handle_gen_image() {
 	}
 	$prompt = pr_ai_build_prompt( (string) $prod->name, (string) $prod->brand, $scene, (bool) $design, $extra );
 
+	pr_ai_text_save( $extra, (int) $prod->id ); // текстът се пази преди заявката, за да не се губи при грешка
 	pr_ai_count_use(); // броим и неуспешните опити: заявката може да е таксувана
 	$res = pr_ai_request( $files, $prompt, trim( (string) pr_post( 'size_once', '' ) ) );
 	if ( ! $res['ok'] ) {
@@ -525,7 +546,24 @@ function pr_screen_images() {
 	}
 	echo '<label>' . ( $srcs ? 'Или качете друга снимка на артикула' : 'Снимка на артикула (празния)' ) . '<input class="mfd-field" type="file" name="ref_image" accept="image/jpeg,image/png,image/webp"' . ( $srcs ? '' : ' required' ) . '></label>';
 	echo '<label>Дизайн / лого (по избор)<input class="mfd-field" type="file" name="design_image" accept="image/jpeg,image/png,image/webp"></label>';
-	echo '<label class="mm-wide">Твой текст към снимката (по избор; може и на български, но на английски излиза по-точно)<textarea class="mfd-field" name="extra" rows="3" maxlength="600" placeholder="напр. Studio photo of the t-shirt, the uploaded artwork printed large on the chest (A4 size), plain light background"></textarea></label>';
+	$pr_texts = pr_ai_texts();
+	$pr_last  = '';
+	foreach ( $pr_texts as $x ) {
+		if ( isset( $x['pid'], $x['t'] ) && (int) $x['pid'] === (int) $pid ) {
+			$pr_last = (string) $x['t']; // последният текст за този продукт се връща в полето
+			break;
+		}
+	}
+	echo '<label class="mm-wide">Твой текст към снимката (по избор; може и на български, но на английски излиза по-точно)<textarea class="mfd-field" name="extra" id="pr-extra" rows="3" maxlength="600" placeholder="напр. Studio photo of the t-shirt, the uploaded artwork printed large on the chest (A4 size), plain light background">' . esc_textarea( $pr_last ) . '</textarea></label>';
+	if ( $pr_texts ) {
+		echo '<div class="mm-wide pr-texts"><span class="mm-hint">Запазени текстове (клик = връща в полето, за да го поправиш):</span><br>';
+		foreach ( $pr_texts as $x ) {
+			if ( isset( $x['t'] ) ) {
+				echo '<button type="button" class="mm-pill pr-txt" data-t="' . esc_attr( $x['t'] ) . '" title="' . esc_attr( $x['t'] ) . '">' . esc_html( mb_strimwidth( $x['t'], 0, 60, '…' ) ) . '</button> ';
+			}
+		}
+		echo '</div><script>(function(){var a=document.getElementById("pr-extra");document.querySelectorAll(".pr-txt").forEach(function(b){b.addEventListener("click",function(){if(a){a.value=b.getAttribute("data-t");a.focus();}});});})();</script>';
+	}
 	echo '<label>Формат само на тази снимка<select class="mfd-field" name="size_once"><option value="">както в настройките</option><option value="1024x1536">портрет (подходящ за тениска и А4)</option><option value="1536x1024">пейзаж</option><option value="1024x1024">квадрат</option></select></label></div>';
 	$bname = '' !== (string) $p->brand ? (string) $p->brand : 'без бранд';
 	echo '<p class="mm-hint">Стил по бранд: <strong>' . esc_html( $bname ) . '</strong> – фонът, настроението и сцените се взимат автоматично (променят се в „Настройки на AI“). Всяка сцена е отделно генериране и се таксува отделно.</p>';

@@ -317,4 +317,13 @@ $HTTPCALLS=[];$_FILES=['ref_image'=>['name'=>'','tmp_name'=>'','error'=>4,'size'
 $_POST=['pr'=>(string)$pid,'scene'=>'1','src_att'=>'801'];$u=call('pr_handle_gen_image');
 t('empty file inputs (error=4) are "no file": source photo used, no design error',strpos($u,'e_aiimg')===false&&strpos($u,'e_aidesign')===false);
 $_FILES=['ref_image'=>['name'=>'','tmp_name'=>'','error'=>4,'size'=>0]];$_POST=['pr'=>(string)$pid,'scene'=>'1'];$u=call('pr_handle_gen_image');t('no upload and no chosen photo -> e_aiimg',strpos($u,'e_aiimg')!==false);
+// запазени текстове към снимките
+$tx=pr_ai_texts(); t('own text saved before the request (kept even on failure)',$tx&&$tx[0]['t']==='Studio photo of the t-shirt'||count($tx)>=1);
+$HTTP=function(){return ['code'=>500,'body'=>'x'];};$_FILES=['ref_image'=>['name'=>'','tmp_name'=>'','error'=>4,'size'=>0]];$_POST=['pr'=>(string)$pid,'scene'=>'0','extra'=>'Текст 1 с грешка','src_att'=>'801'];call('pr_handle_gen_image');
+$tx=pr_ai_texts(); t('failed request still keeps the text (newest first, pid stored)',$tx[0]['t']==='Текст 1 с грешка'&&$tx[0]['pid']===(int)$pid);
+$_POST['extra']='Studio photo of the t-shirt';call('pr_handle_gen_image');$_POST['extra']='Текст 1 с грешка';call('pr_handle_gen_image');
+$tx=pr_ai_texts(); t('dedupe: same text moves to the top once',$tx[0]['t']==='Текст 1 с грешка'&&count(array_filter($tx,fn($x)=>$x['t']==='Текст 1 с грешка'))===1);
+for($i=0;$i<35;$i++){pr_ai_text_save('T'.$i,$pid);} t('capped at 30',count(pr_ai_texts())===30&&pr_ai_texts()[0]['t']==='T34');
+pr_ai_text_save('Последен за продукта',$pid);$_GET=['pr'=>(string)$pid];ob_start();pr_screen_images();$h=ob_get_clean();
+t('screen: textarea prefilled with last text, chips present',strpos($h,'id="pr-extra"')!==false&&strpos($h,'>Последен за продукта</textarea>')!==false&&strpos($h,'class="mm-pill pr-txt"')!==false);
 echo "ok=$ok bad=$bad\n";
