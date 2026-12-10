@@ -351,6 +351,8 @@ function mm_handle_import_apply() {
 	$cat_only   = ! empty( $reg[ $st['importer'] ]['catalog_only'] );
 	$cart_stock = $cat_only && '1' === (string) mm_post( 'stock', '0' ); // количка + „заприходи и бройките“
 	$cat_only   = $cat_only && ! $cart_stock; // оттук: true = само артикули и снимки
+	$markup = mm_parse_decimal( (string) mm_post( 'markup', '' ) );
+	$markup = ( null !== $markup && $markup > 0 && $markup < 10000 ) ? (float) $markup : 0.0;
 	if ( '1' === (string) mm_post( 'create_only', '0' ) && empty( $reg[ $st['importer'] ]['catalog_only'] ) ) {
 		$cat_only = true; // поръчка, но „само създай материалите“: без наличност и без разход (преди инвентаризация)
 	}
@@ -440,6 +442,7 @@ function mm_handle_import_apply() {
 			'newcat'      => $keep_newcat,
 			'pick'        => $pick,
 			'create_only' => '1' === (string) mm_post( 'create_only', '0' ),
+			'markup'      => sanitize_text_field( (string) mm_post( 'markup', '' ) ),
 			'date'        => sanitize_text_field( (string) mm_post( 'date', '' ) ),
 			'ship'        => sanitize_text_field( (string) mm_post( 'ship', '' ) ),
 			'ship_alloc'  => '1' === (string) mm_post( 'ship_alloc', '1' ) ? '1' : '0',
@@ -582,6 +585,9 @@ function mm_handle_import_apply() {
 					$wpdb->query( $wpdb->prepare( 'UPDATE ' . mm_table( 'materials' ) . ' SET photo_id=%d WHERE id=%d AND photo_id=0', $photo, $mid ) );
 					$stat['photos']++;
 				}
+			}
+			if ( $markup > 0 && (float) $r['cost'] > 0 ) { // продажна цена за препродажба: само ако още няма зададена
+				$wpdb->query( $wpdb->prepare( 'UPDATE ' . mm_table( 'variants' ) . ' SET sell_price=%f WHERE id=%d AND (sell_price IS NULL OR sell_price<=0)', mm_price_from_markup( (float) $r['cost'], $markup ), $vid ) );
 			}
 			if ( $cat_only ) {
 				continue; // количка: само артикули и снимки, без наличност и разход
@@ -793,6 +799,7 @@ function mm_import_preview( $token, array $st ) {
 	if ( ! $cat_only ) {
 		echo '<div class="mm-co"><label class="mm-check"><input type="checkbox" name="create_only" value="1"' . ( $keep && ! empty( $keep['create_only'] ) ? ' checked' : '' ) . '> <span><strong>Само създай материалите</strong><br>Без наличност и без разход във Финанси. За стока, която вече имам и ще преброя с инвентаризация.</span></label></div>';
 	}
+	echo '<div class="mm-co"><label>Надценка за препродажба, % (по избор)<input class="mfd-field mm-narrow" name="markup" inputmode="decimal" placeholder="напр. 80" value="' . esc_attr( $keep && ! empty( $keep['markup'] ) ? $keep['markup'] : '' ) . '"></label><div class="mm-hint">Задава продажна цена на всеки материал от този документ = цена за бройка с ДДС + надценката (напр. 80% върху 0,50 € = 0,90 €). Не променя вече зададени продажни цени. После я поправяш в материала.</div></div>';
 	echo '<p class="mm-hint">Махнете отметката на позициите, които не искате (спрени от производство, ненужни). Неотметнатите не се създават, не се заприходяват и не влизат в разхода. Останалите можете да импортирате по-късно от същия PDF.</p>';
 	echo '<input type="hidden" name="token" value="' . esc_attr( $token ) . '">';
 	echo '<p class="mm-act mm-imp-bar"><button class="mfd-btn mm-alt" type="button" data-imp-all="1">Отметни всички</button> <button class="mfd-btn mm-alt" type="button" data-imp-all="0">Махни всички</button> <strong id="mm-imp-sum" aria-live="polite"></strong></p>';

@@ -231,6 +231,8 @@ function mm_handle_save_variants() {
 	mm_guard( 'mm_save_variants', 'manage_options', 'list' );
 	$id   = (int) mm_post( 'id', 0 );
 	$rows = mm_post( 'variants', array() );
+	$fill = mm_parse_decimal( (string) mm_post( 'markup_fill', '' ) );
+	$fill = ( null !== $fill && $fill > 0 && $fill < 10000 ) ? $fill : null;
 	foreach ( (array) $rows as $vid => $vals ) {
 		$vid = (int) $vid;
 		if ( ! $vid || ! is_array( $vals ) ) {
@@ -245,6 +247,16 @@ function mm_handle_save_variants() {
 			$upd['width_cm']      = mm_dec( null !== $w && $w > 0 ? $w : 0, 2 );
 			$upd['height_cm']     = mm_dec( null !== $hh && $hh > 0 ? $hh : 0, 2 );
 			$upd['cost_override'] = ( null !== $ov && $ov >= 0 ) ? mm_dec( $ov, 6 ) : null;
+		}
+		if ( array_key_exists( 'sell', $vals ) ) {
+			$sp = mm_parse_decimal( is_scalar( $vals['sell'] ) ? (string) $vals['sell'] : '' );
+			if ( ( null === $sp || $sp <= 0 ) && null !== $fill ) { // празна продажна цена + зададена надценка = от себестойността
+				$vr = mm_get_variant_rows( array( 'id' => $vid, 'kind' => 'stock' ), 1 );
+				if ( $vr && (int) $vr[0]->material_id === $id && mm_variant_unit_cost( $vr[0] ) > 0 ) {
+					$sp = mm_price_from_markup( mm_variant_unit_cost( $vr[0] ), $fill );
+				}
+			}
+			$upd['sell_price'] = ( null !== $sp && $sp > 0 && $sp < 1000000 ) ? mm_dec( $sp, 4 ) : null;
 		}
 		$wpdb->update( mm_table( 'variants' ), $upd, array( 'id' => $vid, 'material_id' => $id ) );
 	}

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Mservice Sales
  * Description: Продажби за Mservice Frontdesk: продажба на готов продукт изписва вложените материали от склада, записва прихода във Финанси и показва печалбата. Нужни: Материали, Продукция, Финанси.
- * Version: 0.2.0
+ * Version: 0.3.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Mservice
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SA_VERSION', '0.2.0' );
+define( 'SA_VERSION', '0.3.0' );
 define( 'SA_DB_VERSION', '1' );
 define( 'SA_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SA_URI', plugin_dir_url( __FILE__ ) );
@@ -35,6 +35,7 @@ function sa_register_module( $modules ) {
 		'screens' => array(
 			array( 'slug' => 'list', 'title' => 'Продажби', 'callback' => 'sa_screen_list', 'capability' => 'manage_options' ),
 			array( 'slug' => 'sell', 'title' => 'Нова продажба', 'callback' => 'sa_screen_sell', 'capability' => 'manage_options' ),
+			array( 'slug' => 'sellmat', 'title' => 'Продай материал', 'callback' => 'sa_screen_sellmat', 'capability' => 'manage_options' ),
 			array( 'slug' => 'sale', 'title' => 'Продажба', 'callback' => 'sa_screen_sale', 'capability' => 'manage_options', 'menu' => false ),
 		),
 	);

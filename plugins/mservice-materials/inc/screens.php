@@ -190,7 +190,13 @@ function mm_render_list( $kind ) {
 			}
 			echo '</td>';
 		}
-		echo '<td class="num">' . ( $cost > 0 ? esc_html( mm_cost_fmt( $cost ) ) : '–' ) . '</td>';
+		$sell = $svc ? null : mm_row_sell_price( $r );
+		echo '<td class="num">' . ( $cost > 0 ? esc_html( mm_cost_fmt( $cost ) ) : '–' );
+		if ( null !== $sell ) {
+			$mk = mm_markup_pct( $sell, $cost );
+			echo '<div class="mm-hint" title="Продажна цена с ДДС">продажба <strong>' . esc_html( mm_money( $sell ) ) . '</strong>' . ( null !== $mk ? ' (+' . esc_html( number_format( $mk, 0, ',', '' ) ) . '%)' : '' ) . '</div>';
+		}
+		echo '</td>';
 		echo '<td class="mm-act mm-c-act">';
 		if ( $admin && ! $svc ) {
 			echo '<a class="mm-pill mm-pill-main" href="' . esc_url( mm_url( 'move', array( 'mm_variant' => $r->id ) ) ) . '">Движение</a>';
@@ -298,10 +304,22 @@ function mm_screen_edit() {
 				echo '<td><input type="checkbox" name="variants[' . $k . '][active]" value="1"' . checked( 1, (int) $v->active, false ) . '></td></tr>';
 			}
 		} else {
-			echo '<table class="mfd-table"><thead><tr><th>Вариант</th><th>SKU</th><th class="num">Остатък</th><th>Минимум</th><th>Активен</th></tr></thead><tbody>';
+			echo '<p class="mm-hint">Продажна цена: по какво продаваш бройка от този материал (с ДДС), когато го препродаваш директно, напр. опаковки. Попълва се и автоматично при импорт (надценка %). Празно = не се продава директно.</p>';
+			echo '<label class="mm-wide">Надценка % върху себестойността за вариантите без продажна цена <input class="mfd-field mm-narrow" name="markup_fill" inputmode="decimal" placeholder="напр. 80"></label>';
+			echo '<table class="mfd-table"><thead><tr><th>Вариант</th><th>SKU</th><th class="num">Остатък</th><th class="num">Себестойност</th><th>Продажна цена (€, с ДДС)</th><th>Минимум</th><th>Активен</th></tr></thead><tbody>';
+			$vrows = mm_get_variant_rows( array( 'kind' => 'stock' ), 5000 );
+			$vcost = array();
+			foreach ( $vrows as $vr ) {
+				$vcost[ (int) $vr->id ] = mm_variant_unit_cost( $vr );
+			}
 			foreach ( $vars as $v ) {
+				$vc = isset( $vcost[ (int) $v->id ] ) ? (float) $vcost[ (int) $v->id ] : 0.0;
+				$sp = mm_row_sell_price( $v );
+				$mk = null !== $sp ? mm_markup_pct( $sp, $vc ) : null;
 				echo '<tr><td>' . esc_html( '' === $v->label ? '(основен)' : $v->label ) . '</td><td><span class="mfd-badge">' . esc_html( $v->sku ) . '</span></td>';
 				echo '<td class="num">' . esc_html( mm_qty_fmt( $v->stock_qty ) . ' ' . $m->base_unit ) . '</td>';
+				echo '<td class="num">' . ( $vc > 0 ? esc_html( mm_cost_fmt( $vc ) ) : '–' ) . '</td>';
+				echo '<td><input class="mfd-field mm-narrow" name="variants[' . (int) $v->id . '][sell]" inputmode="decimal" value="' . esc_attr( null === $sp ? '' : number_format( $sp, 2, '.', '' ) ) . '">' . ( null !== $mk ? ' <span class="mm-hint">' . ( $mk < 0 ? '<strong>под себестойността</strong>' : '+' . esc_html( number_format( $mk, 0, ',', '' ) ) . '%' ) . '</span>' : '' ) . '</td>';
 				echo '<td><input class="mfd-field mm-narrow" name="variants[' . (int) $v->id . '][min]" inputmode="decimal" value="' . esc_attr( mm_qty_fmt( $v->min_qty ) ) . '"></td>';
 				echo '<td><input type="checkbox" name="variants[' . (int) $v->id . '][active]" value="1"' . checked( 1, (int) $v->active, false ) . '></td></tr>';
 			}

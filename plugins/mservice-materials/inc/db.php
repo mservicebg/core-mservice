@@ -83,6 +83,7 @@ function mm_install() {
   min_qty decimal(18,4) NOT NULL DEFAULT 0,
   stock_qty decimal(18,4) NOT NULL DEFAULT 0,
   avg_cost decimal(18,6) NOT NULL DEFAULT 0,
+  sell_price decimal(18,4) NULL DEFAULT NULL,
   active tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY  (id),
   UNIQUE KEY sku (sku),
@@ -241,6 +242,27 @@ function mm_row_fallback_cost( $row ) {
 function mm_variant_unit_cost( $row ) {
 	$cost = (float) $row->avg_cost > 0 ? (float) $row->avg_cost : mm_row_fallback_cost( $row );
 	return mm_billable_cost( $cost, $row->base_unit );
+}
+
+/** Продажна цена (с ДДС, за базова единица) на ред от mm_get_variant_rows: число или null, ако не е зададена. */
+function mm_row_sell_price( $row ) {
+	return ( isset( $row->sell_price ) && null !== $row->sell_price && (float) $row->sell_price > 0 ) ? (float) $row->sell_price : null;
+}
+
+/** Продажна цена на вариант по id (или null). Ползва се от „Продажби“ за препродажба на материали. */
+function mm_variant_sell_price( $vid ) {
+	$rows = mm_get_variant_rows( array( 'id' => (int) $vid ), 1 );
+	return $rows ? mm_row_sell_price( $rows[0] ) : null;
+}
+
+/** Печалба спрямо себестойността в проценти (надценка), или null без себестойност. */
+function mm_markup_pct( $sell, $cost ) {
+	return ( (float) $cost > 0 && (float) $sell > 0 ) ? ( (float) $sell - (float) $cost ) / (float) $cost * 100 : null;
+}
+
+/** Продажна цена от себестойност и надценка в %: закръглена до цент. */
+function mm_price_from_markup( $cost, $pct ) {
+	return round( (float) $cost * ( 1 + (float) $pct / 100 ), 2 );
 }
 
 function mm_count_low() {

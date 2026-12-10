@@ -130,6 +130,49 @@ function sa_screen_sell() {
 	echo '<p class="mm-hint">Записът: изписва материалите на продукта от склада (включително от персонализациите и вложените продукти), добавя приход във Финанси и пази себестойността и печалбата към момента на продажбата.</p>';
 }
 
+/** Директна препродажба на материал (напр. опаковки от кашон): избор на вариант с продажна цена. */
+function sa_screen_sellmat() {
+	sa_notice();
+	if ( ! sa_ready() || ! function_exists( 'pr_variant_info' ) || ! function_exists( 'mm_row_sell_price' ) ) {
+		return;
+	}
+	$sel  = (int) sa_get( 'v', 0 );
+	$qty  = sa_get( 'qty', '1' );
+	$rows = array();
+	foreach ( mm_get_variant_rows( array( 'kind' => 'stock' ), 5000 ) as $r ) {
+		if ( null !== mm_row_sell_price( $r ) ) {
+			$rows[] = $r;
+		}
+	}
+	if ( ! $rows ) {
+		echo '<div class="mfd-empty"><p>Още няма материали с продажна цена. Задай я във вариантите на материала („Продажна цена“) или при импорт (надценка %).</p></div>';
+		return;
+	}
+	if ( 'e_short' === sanitize_key( sa_get( 'sa_err' ) ) && $sel ) {
+		$plan = sa_plan_variant( $sel, (float) str_replace( ',', '.', $qty ) );
+		echo '<div class="mfd-alert mfd-alert-err"><b>Липсва на склад:</b><ul>';
+		foreach ( $plan['short'] as $sh ) {
+			echo '<li>' . esc_html( $sh['label'] ) . ': нужни ' . esc_html( sa_qty_fmt( $sh['need'] ) ) . ', налични ' . esc_html( sa_qty_fmt( $sh['stock'] ) ) . '</li>';
+		}
+		echo '</ul></div>';
+	}
+	sa_form_open( 'sa_sellmat' );
+	echo '<div class="mm-grid"><label class="mm-wide">Материал<select class="mfd-field" name="variant_id" required><option value="">— изберете —</option>';
+	foreach ( $rows as $r ) {
+		$sp = mm_row_sell_price( $r );
+		echo '<option value="' . (int) $r->id . '" data-price="' . esc_attr( number_format( $sp, 2, '.', '' ) ) . '"' . selected( $sel, (int) $r->id, false ) . '>' . esc_html( $r->mname . ( '' !== (string) $r->label ? ' · ' . $r->label : '' ) . ' · ' . sa_money( $sp ) . ' · налични ' . sa_qty_fmt( $r->stock_qty ) ) . '</option>';
+	}
+	echo '</select></label>';
+	echo '<label>Количество<input class="mfd-field" name="qty" inputmode="decimal" value="' . esc_attr( $qty ) . '" required></label>';
+	echo '<label>Цена за бройка (с ДДС)<input class="mfd-field" name="price" inputmode="decimal" placeholder="празно = продажната цена на материала"></label>';
+	echo '<label>Дата<input class="mfd-field" type="date" name="sold_at" value="' . esc_attr( wp_date( 'Y-m-d' ) ) . '"></label>';
+	echo '<label>Канал / клиент<input class="mfd-field" name="channel" maxlength="60"></label>';
+	echo '<label class="mm-wide">Бележка<input class="mfd-field" name="note" maxlength="255"></label></div>';
+	echo '<label class="mm-check"><input type="checkbox" name="allow_short" value="1"> Продай и при липса на склад (изписва се само наличното)</label><br>';
+	echo '<button class="mfd-btn" type="submit">Запиши продажбата</button></form>';
+	echo '<p class="mm-hint">Изписва материала от склада, записва прихода във Финанси и печалбата (цена минус себестойност), както при продукт. Показват се само материали със зададена продажна цена.</p>';
+}
+
 function sa_screen_sale() {
 	global $wpdb;
 	sa_notice();

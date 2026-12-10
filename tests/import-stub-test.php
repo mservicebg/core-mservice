@@ -59,6 +59,7 @@ class MemDB{public $prefix='wp_';public $insert_id=0;public $t=[];public $q=[];
  function update($tb,$d,$w,$f=null,$wf=null){$n=preg_replace('/^wp_(mm_)?/','',$tb);$id=$w['id'];foreach($d as $k=>$v)$this->t[$n][$id]->$k=$v;return 1;}
  function query($q){$this->q[]=$q;
   if(preg_match('/UPDATE wp_mm_materials SET photo_id=(\d+) WHERE id=(\d+) AND photo_id=0/',$q,$m)){if(!$this->t['materials'][$m[2]]->photo_id)$this->t['materials'][$m[2]]->photo_id=$m[1];}
+  if(preg_match('/UPDATE wp_mm_variants SET sell_price=\'?([\d.]+)\'? WHERE id=(\d+) AND \(sell_price IS NULL OR sell_price<=0\)/',$q,$m)){$v=$this->t['variants'][$m[2]]??null;if($v&&(!isset($v->sell_price)||$v->sell_price===null||(float)$v->sell_price<=0))$v->sell_price=$m[1];}
   return 1;}}
 $wpdb=new MemDB;
 $dir='/home/claude/core-mservice/plugins/';
@@ -134,6 +135,12 @@ $sta=0;foreach($wpdb->t['variants'] as $v)$sta+=$v->stock_qty;
 t('create_only no movements/finance',count($wpdb->t['movements'])===$mb&&count($wpdb->t['mf_entries'])===$eb&&near($sta,$stb));
 t('create_only creates or reuses variants',count($wpdb->t['variants'])>=$vb);
 $_POST=['importer'=>'maxpen']; $u=call('mm_handle_import_upload'); preg_match('/mm_tok=(\w+)/',$u,$m);$tok5=$m[1]; $_POST=['token'=>$tok5,'ship'=>'0','pick'=>[]]; $u=call('mm_handle_import_apply'); t('none picked',strpos($u,'e_imp_none')!==false);
+// надценка за препродажба при импорт: продажна цена от цената на бройка; вече зададена не се пипа
+$_POST=['importer'=>'maxpen']; $u=call('mm_handle_import_upload'); preg_match('/mm_tok=(\w+)/',$u,$m);$tk=$m[1];$s=$GLOBALS['T']['mm_imp_'.$tk];$s['data']['order']='77777';$s['data']['rows']=array_slice($s['data']['rows'],0,2);$s['data']['sum']=0;$GLOBALS['T']['mm_imp_'.$tk]=$s;$rows2=$s['data']['rows'];
+ob_start();$_GET=['mm_tok'=>$tk];mm_screen_import();$hh=ob_get_clean();t('preview has markup field',strpos($hh,'name="markup"')!==false);
+$_POST=['token'=>$tk,'create_only'=>'1','markup'=>'80','ship'=>'0','ship_alloc'=>'1','pick'=>[0=>1,1=>1],'name'=>[0=>'Прод А',1=>'Прод Б'],'cat'=>[0=>1,1=>1]]; call('mm_handle_import_apply');
+$okp=0;foreach($rows2 as $r){foreach($wpdb->t['variants'] as $v){if($v->supplier_code===(string)$r['code']&&isset($v->sell_price)&&near((float)$v->sell_price,round($r['total']/$r['qty']*1.8,2),0.011))$okp++;}}
+t('import markup 80% sets sell price = cost x 1.8 on the chosen rows',$okp===2);
 // SKU и име по кода на производителя
 $skus=array_map(function($m){return $m->sku_base;},array_values($wpdb->t['materials'])); t('sku from model',in_array('MP-BLOP-013',$skus,true)&&in_array('MP-SUB-004',$skus,true));
 $nm=array_map(function($m){return $m->name;},array_values($wpdb->t['materials'])); t('name with model',in_array('Мат 0 - BLOP-013',$nm,true));

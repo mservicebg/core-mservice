@@ -3,7 +3,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-foreach ( array( 'sell', 'void', 'settings' ) as $sa_a ) {
+foreach ( array( 'sell', 'sellmat', 'void', 'settings' ) as $sa_a ) {
 	add_action( 'admin_post_sa_' . $sa_a, 'sa_handle_' . $sa_a );
 }
 
@@ -16,7 +16,7 @@ function sa_messages() {
 		'e_dep'      => 'Липсва някой от плъгините „Материали“, „Продукция“ или „Финанси“ (или е стара версия).',
 		'e_product'  => 'Изберете продукт.',
 		'e_qty'      => 'Количеството трябва да е над 0.',
-		'e_price'    => 'Липсва продажна цена: въведете я или задайте „Крайна цена“ на продукта.',
+		'e_price'    => 'Липсва продажна цена: въведете я или задайте „Крайна цена“ на продукта (при материал – „Продажна цена“ във вариантите му).',
 		'e_empty'    => 'Продуктът няма материали или труд – няма какво да се изпише. Попълнете го в „Продукция“.',
 		'e_choice'   => 'Избери цвят и размер на продукта (избираем модел).',
 		'e_short'    => 'Няма достатъчно количество на склад за някои материали (виж списъка). Нищо не е записано.',
@@ -71,8 +71,19 @@ function sa_create_sale( array $a ) {
 	if ( ! sa_ready() || ! function_exists( 'pr_table' ) ) {
 		return array( 'err' => 'e_dep', 'args' => array() );
 	}
-	$pid = (int) ( isset( $a['product_id'] ) ? $a['product_id'] : 0 );
-	$p   = $pid ? $wpdb->get_row( $wpdb->prepare( 'SELECT id, name, brand, final_price FROM ' . pr_table( 'products' ) . ' WHERE id=%d', $pid ) ) : null;
+	$pid  = (int) ( isset( $a['product_id'] ) ? $a['product_id'] : 0 );
+	$svid = (int) ( isset( $a['sell_variant'] ) ? $a['sell_variant'] : 0 ); // директна препродажба на материал (напр. опаковка)
+	if ( $svid > 0 ) {
+		$info = pr_variant_info( $svid );
+		if ( ! $info || 'stock' !== $info['kind'] ) {
+			return array( 'err' => 'e_product', 'args' => array() );
+		}
+		$sp = function_exists( 'mm_variant_sell_price' ) ? mm_variant_sell_price( $svid ) : null;
+		$p  = (object) array( 'id' => 0, 'name' => $info['name'], 'brand' => '', 'final_price' => $sp );
+		$pid = 0;
+	} else {
+		$p = $pid ? $wpdb->get_row( $wpdb->prepare( 'SELECT id, name, brand, final_price FROM ' . pr_table( 'products' ) . ' WHERE id=%d', $pid ) ) : null;
+	}
 	if ( ! $p ) {
 		return array( 'err' => 'e_product', 'args' => array() );
 	}
@@ -99,7 +110,7 @@ function sa_create_sale( array $a ) {
 	$note        = mb_substr( sanitize_text_field( isset( $a['note'] ) ? (string) $a['note'] : '' ), 0, 255 );
 
 	$choice = (int) ( isset( $a['variant_id'] ) ? $a['variant_id'] : 0 );
-	$plan   = sa_plan( $pid, $qty, $choice );
+	$plan   = $svid > 0 ? sa_plan_variant( $svid, $qty ) : sa_plan( $pid, $qty, $choice );
 	if ( ! empty( $plan['need_choice'] ) ) {
 		return array( 'err' => 'e_choice', 'args' => array( 'product' => $pid ) );
 	}
@@ -224,6 +235,33 @@ function sa_handle_sell() {
 	);
 	if ( ! empty( $r['err'] ) ) {
 		sa_back( 'sell', $r['err'], $r['args'] );
+	}
+	sa_back( 'list', 'sold' );
+}
+
+function sa_handle_sellmat() {
+	sa_guard( 'sa_sellmat', 'sellmat' );
+	$qty  = sa_num( sa_post( 'qty', '1' ) );
+	$vid  = (int) sa_post( 'variant_id', 0 );
+	if ( ! $vid ) {
+		sa_back( 'sellmat', 'e_product' );
+	}
+	if ( null === $qty || $qty <= 0 ) {
+		sa_back( 'sellmat', 'e_qty', array( 'v' => $vid ) );
+	}
+	$r = sa_create_sale(
+		array(
+			'sell_variant' => $vid,
+			'qty'          => $qty,
+			'price'        => (float) sa_num( sa_post( 'price', '' ) ),
+			'sold_at'      => sanitize_text_field( (string) sa_post( 'sold_at', '' ) ),
+			'channel'      => (string) sa_post( 'channel', '' ),
+			'note'         => (string) sa_post( 'note', '' ),
+			'allow_short'  => '1' === (string) sa_post( 'allow_short', '0' ),
+		)
+	);
+	if ( ! empty( $r['err'] ) ) {
+		sa_back( 'sellmat', $r['err'], array( 'v' => $vid, 'qty' => sa_qty_fmt( $qty ) ) );
 	}
 	sa_back( 'list', 'sold' );
 }

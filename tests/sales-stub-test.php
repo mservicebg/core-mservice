@@ -25,7 +25,10 @@ function pr_variant_info($v){global $VAR;if(!isset($VAR[$v]))return null;return 
 function pr_product_breakdown($id){return [[],10.0,0];} function pr_ceil($v){return ceil($v*100)/100;}
 // --- имитация на Материали
 $MOVES=[];$MOVE_FAIL=null;
-function mm_get_variant_rows($f,$l){global $VAR;return isset($VAR[$f['id']])?[(object)['stock_qty'=>$VAR[$f['id']]['stock']]]:[];}
+function mm_get_variant_rows($f,$l){global $VAR,$SELLP;if(isset($f['id']))return isset($VAR[$f['id']])?[(object)['stock_qty'=>$VAR[$f['id']]['stock']]]:[];$o=[];foreach($VAR as $id=>$v)if(($v['kind']??'')==='stock'&&isset($SELLP[$id]))$o[]=(object)['id'=>$id,'mname'=>$v['name'],'label'=>'','stock_qty'=>$v['stock'],'sell_price'=>$SELLP[$id]];return $o;}
+function mm_row_sell_price($r){return isset($r->sell_price)&&$r->sell_price>0?(float)$r->sell_price:null;}
+function mm_variant_sell_price($v){global $SELLP;return $SELLP[$v]??null;}
+$SELLP=[];
 function mm_record_movement($vid,$type,$qty,$cost,$meta=[]){global $VAR,$MOVES,$MOVE_FAIL;if($MOVE_FAIL===$vid)return new WP_Error('x','fail');if($type==='out'){if($qty>$VAR[$vid]['stock']+0.00005)return new WP_Error('x','short');$VAR[$vid]['stock']-=$qty;}else{$VAR[$vid]['stock']+=$qty;}$MOVES[]=[$vid,$type,round($qty,4),$meta['source']??'',$meta['doc_ref']??''];return count($MOVES);}
 function mm_money($v){return number_format((float)$v,2,',',' ').' €';}
 // --- имитация на Финанси
@@ -137,4 +140,20 @@ t('finance note names variant',strpos($FIN[0]['note'],'Бял / L')!==false);
 $u=post('sell',['product_id'=>'8','qty'=>'1','variant'=>[8=>'602']]); t('out of stock variant refused (e_short)',strpos($u,'e_short')!==false&&abs($VAR[602]['stock'])<1e-9);
 $u=post('sell',['product_id'=>'8','qty'=>'1']); t('form without variant -> e_choice',strpos($u,'e_choice')!==false);
 $_GET=[];ob_start();sa_screen_sell();$h=ob_get_clean();t('sell form: variant select for model product with stock info',strpos($h,'name="variant[8]"')!==false&&strpos($h,'налични 2')!==false&&strpos($h,'name="variant[1]"')===false);
+// --- директна продажба на материал (опаковка от кашон)
+$VAR[701]=['name'=>'Кутия 20x20 · бяла','kind'=>'stock','cost'=>0.50,'stock'=>10.0];$VAR[702]=['name'=>'Кутия без цена','kind'=>'stock','cost'=>0.30,'stock'=>5.0];$SELLP[701]=1.20;
+$GLOBALS['MOVES']=[];$FIN=[];
+$u=post('sellmat',['variant_id'=>'701','qty'=>'4','price'=>'','sold_at'=>'2026-12-10','channel'=>'Клиент X']);
+$s=end($wpdb->t['sales']);
+t('material sale ok, product_id 0, price = material sell price',strpos($u,'sa_ok=sold')!==false&&(int)$s->product_id===0&&$s->product_name==='Кутия 20x20 · бяла'&&abs($s->unit_price-1.20)<1e-6&&abs($s->revenue-4.8)<1e-6);
+t('profit = revenue - cost (4.80 - 2.00)',abs($s->cost_total-2.0)<1e-6&&abs($s->profit-2.8)<1e-6);
+t('stock deducted for the variant only (10 -> 6)',abs($VAR[701]['stock']-6)<1e-6&&count($GLOBALS['MOVES'])===1&&abs($VAR[702]['stock']-5)<1e-6);
+t('finance income recorded',$FIN&&$FIN[0]['type']==='income'&&abs($FIN[0]['amount']-4.8)<1e-6&&$FIN[0]['source']==='sale');
+$u=post('sellmat',['variant_id'=>'701','qty'=>'2','price'=>'2,50']); $s=end($wpdb->t['sales']); t('manual price overrides',abs($s->unit_price-2.5)<1e-6);
+$n=count($wpdb->t['sales']);$u=post('sellmat',['variant_id'=>'702','qty'=>'1']); t('material without sell price and no manual price refused (e_price)',strpos($u,'e_price')!==false&&count($wpdb->t['sales'])===$n);
+$u=post('sellmat',['variant_id'=>'702','qty'=>'1','price'=>'1']); t('material without sell price sold with manual price',strpos($u,'sa_ok=sold')!==false);
+$n=count($wpdb->t['sales']);$st=$VAR[701]['stock'];$u=post('sellmat',['variant_id'=>'701','qty'=>'99']); t('too many -> e_short, nothing written',strpos($u,'e_short')!==false&&count($wpdb->t['sales'])===$n&&abs($VAR[701]['stock']-$st)<1e-6);
+$u=post('sellmat',['variant_id'=>'701','qty'=>'0']); t('qty 0 -> e_qty',strpos($u,'e_qty')!==false);
+$u=post('sellmat',['variant_id'=>'999','qty'=>'1','price'=>'1']); t('unknown variant -> e_product',strpos($u,'e_product')!==false);
+$_GET=[];ob_start();sa_screen_sellmat();$h=ob_get_clean(); t('sellmat screen lists only materials with sell price',strpos($h,'Кутия 20x20')!==false&&strpos($h,'Кутия без цена')===false&&strpos($h,'name="variant_id"')!==false);
 echo "ok=$ok bad=$bad\n";

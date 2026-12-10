@@ -155,4 +155,16 @@ $o=$run($sv.",'reset_avg'=>'1'];mm_handle_save_material();");
 t('material save with reset_avg: variants avg_cost reset',strpos($o,'SET avg_cost=0 WHERE material_id=4')!==false);
 $o=$run($sv."];mm_handle_save_material();");
 t('material save without checkbox: avg untouched',strpos($o,'SET avg_cost=0')===false);
+// продажна цена на вариант
+$vh="\$wpdb->rows=[(object)['id'=>8,'material_id'=>4,'label'=>'','sku'=>'X-1','kind'=>'stock','base_unit'=>'бр','avg_cost'=>'0.5','price_gross'=>'1','purchase_size'=>'1','sell_price'=>null,'stock_qty'=>3,'min_qty'=>0,'active'=>1,'width_cm'=>0,'height_cm'=>0,'cost_override'=>null]];";
+$o=$run($vh."\$_POST=['id'=>'4','variants'=>[8=>['min'=>'0','active'=>'1','sell'=>'2,50']]];mm_handle_save_variants();mm_dbg();");
+t('variant sell price saved (comma ok)',strpos($o,'"sell_price":"2.5000"')!==false);
+$o=$run($vh."\$_POST=['id'=>'4','variants'=>[8=>['min'=>'0','active'=>'1','sell'=>'']]];mm_handle_save_variants();mm_dbg();");
+t('empty sell price clears it (NULL)',strpos($o,'"sell_price":null')!==false);
+$o=$run($vh."\$_POST=['id'=>'4','markup_fill'=>'80','variants'=>[8=>['min'=>'0','active'=>'1','sell'=>'']]];mm_handle_save_variants();mm_dbg();");
+t('markup fill sets sell price from cost (0.50 x 1.8 = 0.90) for empty ones',strpos($o,'"sell_price":"0.9000"')!==false);
+$o=$run($vh."\$_POST=['id'=>'4','markup_fill'=>'80','variants'=>[8=>['min'=>'0','active'=>'1','sell'=>'3']]];mm_handle_save_variants();mm_dbg();");
+t('markup fill does not override a typed price',strpos($o,'"sell_price":"3.0000"')!==false);
+$o=$run($vh."\$_POST=['id'=>'4','variants'=>[8=>['min'=>'0','active'=>'1']]];mm_handle_save_variants();mm_dbg();");
+t('no sell field in the post = sell price untouched',strpos($o,'sell_price')===false);
 echo "ok=$ok bad=$bad\n";

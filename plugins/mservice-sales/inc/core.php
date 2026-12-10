@@ -144,6 +144,29 @@ function sa_variant_stock( $vid ) {
  *
  * @return array{items:array,materials_cost:float,labor_cost:float,cost:float,short:array,missing:int}
  */
+/** План за директна продажба на вариант от Материали (без продукт): един ред материал. */
+function sa_plan_variant( $vid, $qty ) {
+	$out  = array( 'items' => array(), 'materials_cost' => 0.0, 'labor_cost' => 0.0, 'cost' => 0.0, 'short' => array(), 'missing' => 0, 'need_choice' => false );
+	$info = pr_variant_info( $vid );
+	if ( ! $info ) {
+		$out['missing']++;
+		return $out;
+	}
+	$qty   = (float) $qty;
+	$stock = sa_variant_stock( $vid );
+	$line  = round( $qty * $info['cost'], 4 );
+	if ( $info['missing'] ) {
+		$out['missing']++;
+	}
+	if ( null !== $stock && $qty > $stock + 0.00005 ) {
+		$out['short'][] = array( 'variant_id' => (int) $vid, 'label' => $info['name'], 'need' => $qty, 'stock' => $stock );
+	}
+	$out['items'][]         = array( 'kind' => 'mat', 'variant_id' => (int) $vid, 'label' => $info['name'], 'need' => $qty, 'stock' => $stock, 'unit_cost' => $info['cost'], 'total_cost' => $line, 'stocked' => null !== $stock );
+	$out['materials_cost'] = $line;
+	$out['cost']           = $line;
+	return $out;
+}
+
 function sa_plan( $product_id, $qty, $choice = 0 ) {
 	$c    = sa_consumption( $product_id, (float) $qty, 0, array(), null, (int) $choice );
 	$out  = array( 'items' => array(), 'materials_cost' => 0.0, 'labor_cost' => 0.0, 'cost' => 0.0, 'short' => array(), 'missing' => (int) $c['missing'], 'need_choice' => ! empty( $c['need_choice'] ) );
