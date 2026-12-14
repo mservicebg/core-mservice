@@ -44,8 +44,15 @@
 		emptyMsg.style.display = lines.length ? 'none' : '';
 		submit.disabled = !lines.length;
 	}
+	// Четецът пише като клавиатура: при включена БГ подредба латиницата излиза кирилица (ММ000182 вместо MM000182).
+	function fixKey(k) {
+		if (catalog[k]) { return k; }
+		var P={'А':'A','Б':'B','Ц':'C','Д':'D','Е':'E','Ф':'F','Г':'G','Х':'H','И':'I','Й':'J','К':'K','Л':'L','М':'M','Н':'N','О':'O','П':'P','Я':'Q','Р':'R','С':'S','Т':'T','У':'U','Ж':'V','В':'W','Ь':'X','Ъ':'Y','З':'Z','Ч':'4','Ш':'[','Щ':']'};
+		var t = k.replace(/[А-Я]/g, function (c) { return P[c] || c; });
+		return catalog[t] ? t : k;
+	}
 	function add(code) {
-		var key = String(code || '').trim().toUpperCase();
+		var key = fixKey(String(code || '').trim().toUpperCase());
 		if (!key) { return false; }
 		var item = catalog[key];
 		if (!item) { say('Непознат код: ' + key, true); return false; }

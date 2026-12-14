@@ -14,8 +14,17 @@ enter(els['mm-sc-qty'],'7');t('row rendered with missing 3',tb.innerHTML.include
 t('persisted',JSON.parse(store['mm_scan_v1']).e.length===1);
 enter(els['mm-sc-code'],'MM000001');t('default is last qty',els['mm-sc-qty'].value==='7');
 enter(els['mm-sc-qty'],'1,5');t('decimal comma + sum 8,5',tb.innerHTML.includes('<strong>8,5</strong>'));
+els['mm-sc-qty'].h.keydown({key:'Escape'});
+enter(els['mm-sc-code'],'ММ000001');t('Cyrillic М (scanner on BG layout) is understood',els['mm-sc-cur'].textContent.includes('Химикалка')&&els['mm-sc-msg'].textContent==='');
+els['mm-sc-qty'].h.keydown({key:'Escape'});
 enter(els['mm-sc-code'],'NOPE');t('unknown code message',els['mm-sc-msg'].textContent.includes('Непознат код: NOPE'));
 enter(els['mm-sc-code'],'s2');enter(els['mm-sc-qty'],'0');t('zero qty rejected',els['mm-sc-msg'].textContent.includes('над 0')&&JSON.parse(store['mm_scan_v1']).e.length===2);
 els['mm-sc-qty'].h.keydown({key:'Escape'});
 let prevented=false;els['mm-sc-form'].h.submit({preventDefault(){prevented=true}});t('submit builds hidden fields',els['mm-sc-fields'].innerHTML.includes('name="cnt[1]" value="8.5"')&&!prevented&&!store['mm_scan_v1']);
+// екран „Приемане“ (mm-scan.js): същата поправка
+const ms=fs.readFileSync(__dirname+'/../plugins/mservice-materials/assets/mm-scan.js','utf8');const fx=ms.match(/function fixKey\(k\) \{[\s\S]*?\n\t\}/)[0];
+const catalog={MM000182:{id:5},'ПЕЧ-0001-A4':{id:6}};const fixKey=eval('('+fx+')');
+t('receive: ММ000182 -> MM000182',fixKey('ММ000182')==='MM000182');
+t('receive: real Cyrillic SKU kept as is',fixKey('ПЕЧ-0001-A4')==='ПЕЧ-0001-A4');
+t('receive: unknown stays unknown',fixKey('ЖЖ1')==='ЖЖ1');
 console.log('ok='+ok+' bad='+bad);
