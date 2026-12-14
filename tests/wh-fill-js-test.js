@@ -1,0 +1,30 @@
+// node tests/wh-fill-js-test.js — логиката на „Напълни кутия“ с имитация на DOM.
+const fs=require('fs');const src=fs.readFileSync(__dirname+'/../plugins/mservice-warehouse/assets/wh-fill.js','utf8');
+function El(){this.h={};this.value='';this.style={};this.innerHTML='';this.textContent='';this.focus=()=>{};this.select=()=>{};this.addEventListener=(t,f)=>{this.h[t]=f};}
+const els={};['wh-fl-code','wh-fl-qty','wh-fl-qwrap','wh-fl-msg','wh-fl-cur','wh-fl-fields'].forEach(i=>els[i]=new El());
+const form=new El();els['wh-fl-fields'].closest=()=>form;const tb=new El();
+const cat={MM000005:{id:5,name:'Тениска',variant:'M',sku:'MT0005',unit:'бр',stock:20,placed:13.5,here:10.5},MM000006:{id:6,name:'Чаша',variant:'',sku:'MT0006',unit:'бр',stock:4,placed:4,here:0}};
+els['wh-fl-data']={textContent:JSON.stringify({loc:3,cat})};
+global.document={getElementById:i=>els[i],querySelector:s=>s.includes('tbody')?tb:null};
+const store={};global.localStorage={getItem:k=>store[k]||null,setItem:(k,v)=>{store[k]=v},removeItem:k=>{delete store[k]}};
+global.window={AudioContext:function(){throw 1}};
+eval(src);
+let ok=0,bad=0;const t=(n,c)=>{if(c)ok++;else{bad++;console.log('FAIL',n)}};
+const enter=(el,v)=>{if(v!==undefined)el.value=v;el.h.keydown({key:'Enter',preventDefault(){}})};
+enter(els['wh-fl-code'],'ММ000005');
+const cur=els['wh-fl-cur'].innerHTML;
+t('shows system stock',cur.includes('20 бр')&&cur.includes('Тениска'));
+t('shows placed + here + unplaced',cur.includes('13,5')&&cur.includes('10,5')&&cur.includes('неразположени: <'+'/strong>')===false&&cur.includes('6,5'));
+t('qty prefilled with unplaced',els['wh-fl-qty'].value==='6,5'&&els['wh-fl-qwrap'].style.display==='');
+enter(els['wh-fl-qty'],'6,5');
+t('row listed + persisted',tb.innerHTML.includes('<strong>6,5</strong>')&&JSON.parse(store['wh_fill_v1_3'])['5']===6.5);
+enter(els['wh-fl-code'],'MM000005');
+t('second scan counts pending (free 0 -> default 1)',els['wh-fl-cur'].innerHTML.includes('сканирани сега: 6,5')&&els['wh-fl-qty'].value==='1');
+els['wh-fl-qty'].h.keydown({key:'Escape'});
+t('Esc skips without change',JSON.parse(store['wh_fill_v1_3'])['5']===6.5&&els['wh-fl-qwrap'].style.display==='none');
+enter(els['wh-fl-code'],'NOPE');t('unknown code',els['wh-fl-msg'].textContent.includes('Непознат код: NOPE'));
+enter(els['wh-fl-code'],'MM000006');enter(els['wh-fl-qty'],'0');t('zero rejected',els['wh-fl-msg'].textContent.includes('над 0')&&!JSON.parse(store['wh_fill_v1_3'])['6']);
+els['wh-fl-qty'].h.keydown({key:'Escape'});
+let pv=false;form.h.submit({preventDefault(){pv=true}});
+t('submit builds q[] fields',els['wh-fl-fields'].innerHTML.includes('name="q[5]" value="6.5"')&&!pv&&!store['wh_fill_v1_3']);
+console.log('ok='+ok+' bad='+bad);

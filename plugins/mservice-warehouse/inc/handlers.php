@@ -6,7 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-foreach ( array( 'save_location', 'bulk_locations', 'delete_location', 'save_item', 'quick_photo', 'place', 'move_item', 'delete_item' ) as $wh_a ) {
+foreach ( array( 'save_location', 'bulk_locations', 'delete_location', 'save_item', 'quick_photo', 'place', 'fill', 'move_item', 'delete_item' ) as $wh_a ) {
 	add_action( 'admin_post_wh_' . $wh_a, 'wh_handle_' . $wh_a );
 }
 unset( $wh_a );
@@ -27,6 +27,8 @@ function wh_messages() {
 		'e_loc'    => 'Локацията не е намерена.',
 		'e_place'  => 'Избери материал, локация и количество над 0.',
 		'placed'   => 'Материалът е сложен в склада.',
+		'e_fill'   => 'Няма нищо за слагане (избери кутия, сканирай артикули с количество над 0).',
+		'filled'   => 'Сложено в кутията.',
 		'e_nophoto' => 'Не е получена снимка. Опитайте пак.',
 		'e_db'     => 'Записът не успя. Опитайте отново.',
 	);
@@ -306,4 +308,39 @@ function wh_handle_place() {
 	}
 	$ok = wh_place_variant( $vid, $loc, $qty, $row[0]->base_unit );
 	wh_back( 'place', $ok ? 'placed' : 'e_db', array( 'mm_variant' => $vid, 'loc' => $loc ) );
+}
+
+
+/** „Напълни кутия“: пакетно слага сканираните материали в избраната локация (не променя наличността в Материали). */
+function wh_handle_fill() {
+	wh_guard( 'wh_fill' );
+	$loc = (int) wh_post( 'location_id', 0 );
+	$all = wh_locations_all( true );
+	$q   = isset( $_POST['q'] ) && is_array( $_POST['q'] ) ? wp_unslash( $_POST['q'] ) : array();
+	if ( ! wh_has_materials() || ! isset( $all[ $loc ] ) || ! $q ) {
+		wh_back( 'fill', 'e_fill', array( 'wh' => $loc ) );
+	}
+	$todo = array();
+	foreach ( $q as $vid => $val ) {
+		$vid = (int) $vid;
+		$qty = is_scalar( $val ) ? wh_decimal( $val ) : null;
+		if ( $vid > 0 && null !== $qty && $qty > 0 ) {
+			$todo[ $vid ] = $qty;
+		}
+	}
+	if ( ! $todo ) {
+		wh_back( 'fill', 'e_fill', array( 'wh' => $loc ) );
+	}
+	$n = 0;
+	foreach ( $todo as $vid => $qty ) {
+		$row = mm_get_variant_rows( array( 'id' => $vid, 'kind' => 'stock' ), 1 );
+		if ( ! $row ) {
+			continue;
+		}
+		if ( ! wh_place_variant( $vid, $loc, $qty, $row[0]->base_unit ) ) {
+			wh_back( 'fill', 'e_db', array( 'wh' => $loc ) );
+		}
+		$n++;
+	}
+	wh_back( 'fill', $n ? 'filled' : 'e_fill', array( 'wh' => $loc, 'wh_n' => $n ) );
 }

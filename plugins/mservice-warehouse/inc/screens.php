@@ -289,6 +289,7 @@ function wh_screen_scan() {
 	echo '<div class="wh-actions">';
 	echo '<a class="mfd-btn wh-big" href="' . esc_url( wh_url( 'browse', array( 'wh' => $id ) ) ) . '">Виж<small>какво има тук</small></a>';
 	echo '<a class="mfd-btn wh-big" href="' . esc_url( wh_url( 'browse', array( 'wh' => $id, 'add' => 1 ) ) . '#wh-add' ) . '">Добави<small>ново съдържание</small></a>';
+	echo '<a class="mfd-btn wh-big" href="' . esc_url( wh_url( 'fill', array( 'wh' => $id ) ) ) . '">Напълни<small>сканирай материали</small></a>';
 	echo '<form method="post" class="wh-cam" enctype="multipart/form-data" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="wh_quick_photo">';
 	wp_nonce_field( 'wh_quick_photo' );
 	echo '<input type="hidden" name="location_id" value="' . $id . '">';
@@ -368,4 +369,66 @@ function wh_places_text_map( array $variant_ids ) {
 		$out[ $vid ] = $parts;
 	}
 	return $out;
+}
+
+
+/** Данни за скенера: код -> материал + наличност + колко е разположено (общо и в избраната кутия). */
+function wh_fill_catalog( $loc ) {
+	if ( ! wh_has_materials() || ! function_exists( 'mm_scan_catalog' ) ) {
+		return array();
+	}
+	$cat = mm_scan_catalog();
+	$ids = array();
+	foreach ( $cat as $it ) {
+		$ids[ (int) $it['id'] ] = true;
+	}
+	$map = wh_places_map( array_keys( $ids ) );
+	foreach ( $cat as $k => $it ) {
+		$placed = 0.0;
+		$here   = 0.0;
+		foreach ( isset( $map[ $it['id'] ] ) ? $map[ $it['id'] ] : array() as $pl ) {
+			$placed += (float) $pl[1];
+			if ( (int) $pl[0] === (int) $loc ) {
+				$here += (float) $pl[1];
+			}
+		}
+		$cat[ $k ]['placed'] = $placed;
+		$cat[ $k ]['here']   = $here;
+	}
+	return $cat;
+}
+
+/** „Напълни кутия“: избираш кутия, сканираш материал, виждаш наличността и потвърждаваш колко да се сложат в кутията. */
+function wh_screen_fill() {
+	wh_notice();
+	if ( ! wh_has_materials() || ! function_exists( 'mm_scan_catalog' ) ) {
+		echo '<div class="mfd-empty"><p>Нужен е плъгинът Материали.</p></div>';
+		return;
+	}
+	$all = wh_locations_all();
+	if ( ! $all ) {
+		echo '<div class="mfd-empty"><p>Първо създай локации в Склад.</p></div>';
+		return;
+	}
+	$loc = (int) wh_get( 'wh', 0 );
+	echo '<form method="get" class="mm-form" action="' . esc_url( wh_url( 'fill' ) ) . '"><label class="mm-wide">Коя кутия пълниш' . wh_select( 'wh', wh_loc_options( $all ), $loc, '— избери —' ) . '</label><button class="mfd-btn mm-alt" type="submit">Избери</button></form>';
+	if ( ! $loc || ! isset( $all[ $loc ] ) ) {
+		echo '<p class="mm-hint">Избери кутията (или сканирай QR кода на кутията с камерата и натисни „Напълни“).</p>';
+		return;
+	}
+	$cat = wh_fill_catalog( $loc );
+	if ( ! $cat ) {
+		echo '<div class="mfd-empty"><p>Няма материали на склад.</p></div>';
+		return;
+	}
+	echo '<h2 class="mm-h2">' . esc_html( wh_path_text( $loc, $all ) ) . '</h2>';
+	echo '<p class="mm-hint">Сканирай етикета на материала. Ще видиш колко бройки има в системата и колко от тях още не са разположени; въведи колко да се сложат в тази кутия и натисни Enter (Esc = пропусни). Накрая натисни „Запиши в кутията“.</p>';
+	echo '<div class="mm-co"><label>Скенер / код<input class="mfd-field" id="wh-fl-code" autocomplete="off" autofocus placeholder="Сканирай или напиши код и Enter"></label>';
+	echo '<div id="wh-fl-cur" class="mm-hint" aria-live="polite"></div>';
+	echo '<label id="wh-fl-qwrap" style="display:none">Колко бройки да се сложат в кутията<input class="mfd-field mm-narrow" id="wh-fl-qty" inputmode="decimal"></label><div id="wh-fl-msg" class="mm-err-txt" role="status"></div></div>';
+	echo '<table class="mfd-table mm-table mm-list" id="wh-fl-tbl"><thead><tr><th>Материал</th><th class="num">Ще влязат в кутията</th><th></th></tr></thead><tbody></tbody></table>';
+	wh_form_open( 'wh_fill' );
+	echo '<input type="hidden" name="location_id" value="' . (int) $loc . '"><div id="wh-fl-fields"></div><button class="mfd-btn" type="submit" id="wh-fl-done">Запиши в кутията</button></form>';
+	echo '<p class="mm-hint">Записва се само къде стои материалът; общата наличност се променя в Материали → Движение.</p>';
+	echo '<script type="application/json" id="wh-fl-data">' . wp_json_encode( array( 'loc' => $loc, 'cat' => $cat ) ) . '</script>';
 }

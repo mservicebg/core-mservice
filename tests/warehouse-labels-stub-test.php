@@ -77,7 +77,7 @@ $_POST=['id'=>'1'];call('wh_handle_delete_item'); t('item deleted',count($wpdb->
 $_POST=['id'=>'3'];$_POST['confirm']='';$u=call('wh_handle_delete_location'); t('delete needs confirm',strpos($u,'e_confirm')!==false);
 $_POST=['id'=>'3','confirm'=>'1'];call('wh_handle_delete_location'); t('empty location deleted',!isset($wpdb->t['locations'][3]));
 ob_start();$_GET=['wh'=>'2'];wh_screen_edit();$h=ob_get_clean(); t('edit screen',strpos($h,'wh_delete_location')!==false&&strpos($h,'Стелаж 1')!==false);
-$m=wh_register_module([]); t('module reg',$m[0]['slug']==='warehouse'&&count($m[0]['screens'])===5);
+$m=wh_register_module([]); t('module reg',$m[0]['slug']==='warehouse'&&count($m[0]['screens'])===6);
 $sc=[];foreach($m[0]['screens'] as $x)$sc[$x['slug']]=$x; t('scan screen hidden from menu',$sc['scan']['menu']===false&&$sc['edit']['menu']===false&&!isset($sc['browse']['menu']));
 
 // --- Скенер екран и камера
@@ -150,4 +150,19 @@ $tm=wh_places_text_map([5,6]); t('places text',count($tm[5])===2&&strpos($tm[5][
 ob_start();$_GET=['mm_variant'=>'5'];wh_screen_place();$h=ob_get_clean();
 t('place screen: shows places + unplaced',strpos($h,'Къде е сега')!==false&&strpos($h,'разположено: 13,5')!==false&&strpos($h,'неразположени: 6,5')!==false);
 ob_start();$_GET=['mm_variant'=>'6'];wh_screen_place();$h=ob_get_clean(); t('place screen: not placed',strpos($h,'Още не е разположен')!==false);
+
+// --- Напълни кутия
+function mm_scan_catalog(){return ['MM000005'=>['id'=>5,'name'=>'Тениска','variant'=>'M','sku'=>'MT0005','unit'=>'бр','stock'=>20.0],'MT0005'=>['id'=>5,'name'=>'Тениска','variant'=>'M','sku'=>'MT0005','unit'=>'бр','stock'=>20.0],'MM000006'=>['id'=>6,'name'=>'Чаша','variant'=>'','sku'=>'MT0006','unit'=>'бр','stock'=>4.0]];}
+$fc=wh_fill_catalog($L); t('fill catalog: placed/here',abs($fc['MM000005']['placed']-13.5)<0.001&&abs($fc['MM000005']['here']-10.5)<0.001&&$fc['MM000006']['placed']==0&&$fc['MT0005']['here']==10.5);
+$fc2=wh_fill_catalog($L2); t('fill catalog: other box',abs($fc2['MM000005']['here']-3)<0.001);
+ob_start();$_GET=[];wh_screen_fill();$h=ob_get_clean(); t('fill screen: asks for box',strpos($h,'Коя кутия пълниш')!==false&&strpos($h,'wh-fl-data')===false);
+ob_start();$_GET=['wh'=>(string)$L];wh_screen_fill();$h=ob_get_clean(); t('fill screen: scanner + data + form',strpos($h,'id="wh-fl-code"')!==false&&strpos($h,'wh-fl-data')!==false&&strpos($h,'name="action" value="wh_fill"')!==false&&strpos($h,'name="location_id" value="'.$L.'"')!==false&&strpos($h,'MM000005')!==false);
+$_GET=['wh'=>(string)$L];ob_start();wh_screen_scan();$h=ob_get_clean();$_GET=[]; t('scan screen links to fill',strpos($h,'Напълни')!==false&&strpos($h,'fill')!==false);
+$n1=count($wpdb->t['items']);
+$_POST=['location_id'=>(string)$L,'q'=>['5'=>'2','6'=>'4,5']];$u=call('wh_handle_fill');
+$byv=[];foreach($wpdb->t['items'] as $i)if((int)$i->location_id===$L)$byv[(int)$i->variant_id]=(float)$i->qty;
+t('fill: adds to existing + new row',abs($byv[5]-12.5)<0.001&&abs($byv[6]-4.5)<0.001&&count($wpdb->t['items'])===$n1+1&&strpos($u,'filled')!==false&&strpos($u,'wh_n=2')!==false);
+foreach([['location_id'=>'9999','q'=>['5'=>'1']],['location_id'=>(string)$L,'q'=>[]],['location_id'=>(string)$L,'q'=>['5'=>'0','6'=>'-1','7'=>'x']],['location_id'=>(string)$L]] as $k=>$b){$_POST=$b;$c=count($wpdb->t['items']);$u=call('wh_handle_fill');t("fill invalid $k",strpos($u,'e_fill')!==false&&count($wpdb->t['items'])===$c);}
+$_POST=['location_id'=>(string)$L,'q'=>['99'=>'3']];$c=count($wpdb->t['items']);$u=call('wh_handle_fill');t('fill: unknown material ignored',strpos($u,'e_fill')!==false&&count($wpdb->t['items'])===$c);
+$sc=[];foreach(wh_register_module([])[0]['screens'] as $x)$sc[$x['slug']]=$x;t('fill screen registered in menu',isset($sc['fill'])&&!isset($sc['fill']['menu']));
 echo "ok=$ok bad=$bad\n";
