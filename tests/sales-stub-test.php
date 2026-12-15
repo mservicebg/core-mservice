@@ -175,4 +175,15 @@ $_GET=['m'=>wp_date('Y-m'),'rc'=>'none'];ob_start();sa_screen_list();$h=ob_get_c
 $_GET=['id'=>'9001'];ob_start();sa_screen_sale();$h=ob_get_clean();t('detail: shows document line',strpos($h,'Документ:')!==false);
 ob_start();$_GET=[];sa_screen_sell();$h=ob_get_clean();t('sell form has receipt (required), payment and number fields',strpos($h,'name="receipt" required')!==false&&strpos($h,'name="pay_method"')!==false&&strpos($h,'name="doc_no"')!==false&&strpos($h,'Със касов бон')!==false);
 ob_start();sa_screen_sellmat();$h=ob_get_clean();t('sell material form has receipt field',strpos($h,'name="receipt" required')!==false);
+// --- подарък
+$n=count($wpdb->t['sales']);$fe=count($FIN??[]);$st=$VAR[701]['stock'];
+$u=post('sellmat',['variant_id'=>'701','qty'=>'1','price'=>'5','receipt'=>'gift','pay_method'=>'cash','channel'=>'Подарък на клиент']);$s=end($wpdb->t['sales']);
+t('gift: saved, no revenue, no payment, profit = -cost',strpos($u,'sa_ok=sold')!==false&&$s->receipt==='gift'&&(float)$s->revenue==0.0&&(float)$s->unit_price==0.0&&$s->pay_method===''&&(float)$s->profit<0&&abs((float)$s->profit+(float)$s->cost_total)<1e-6);
+t('gift: stock still deducted',abs($VAR[701]['stock']-($st-1))<1e-6);
+$u=post('sellmat',['variant_id'=>'702','qty'=>'1','receipt'=>'gift']);t('gift: no sell price needed (no e_price)',strpos($u,'e_price')===false&&strpos($u,'sa_ok=sold')!==false);
+$u=post('sell',['product_id'=>'1','qty'=>'1','receipt'=>'gift']);$s=end($wpdb->t['sales']);t('gift product without price ok',strpos($u,'sa_ok=sold')!==false&&(float)$s->revenue==0.0);
+$gid=$s->id;
+$n0=count($FIN);$st=$VAR[701]['stock'];$u=post('sellmat',['variant_id'=>'701','qty'=>'2','receipt'=>'gift']);t('gift: nothing recorded in Finance',count($FIN)===$n0);
+$gid2=end($wpdb->t['sales'])->id;$st2=$VAR[701]['stock'];$n0=count($FIN);$u=post('void',['sale_id'=>(string)$gid2,'confirm'=>'1']);t('gift void: stock back, no finance reversal',abs($VAR[701]['stock']-($st2+2))<1e-6&&count($FIN)===$n0);
+$_GET=['m'=>wp_date('Y-m')];ob_start();sa_screen_list();$h=ob_get_clean();t('list: gifts shown as cost, not revenue',strpos($h,'подаръци (себестойност)')!==false&&strpos($h,'Подарък (без плащане)')!==false);
 echo "ok=$ok bad=$bad\n";

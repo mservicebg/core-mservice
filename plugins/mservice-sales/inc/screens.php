@@ -65,9 +65,14 @@ function sa_screen_list() {
 	$cost = 0.0;
 	$n    = 0;
 	$by   = array( 'yes' => 0.0, 'no' => 0.0, '' => 0.0 );
+	$gift = 0.0;
 	foreach ( $rows as $r ) {
 		if ( 'ok' === $r->status ) {
-			$by[ isset( $by[ (string) $r->receipt ] ) ? (string) $r->receipt : '' ] += (float) $r->revenue;
+			if ( 'gift' === (string) $r->receipt ) {
+				$gift += (float) $r->cost_total;
+			} else {
+				$by[ isset( $by[ (string) $r->receipt ] ) ? (string) $r->receipt : '' ] += (float) $r->revenue;
+			}
 			$rev  += (float) $r->revenue;
 			$cost += (float) $r->cost_total;
 			$n++;
@@ -75,7 +80,7 @@ function sa_screen_list() {
 	}
 	$profit = $rev - $cost;
 	echo '<div class="sa-sum"><div>Продажби<b>' . (int) $n . '</b></div><div>Приход<b>' . esc_html( sa_money( $rev ) ) . '</b></div><div>Себестойност<b>' . esc_html( sa_money( $cost ) ) . '</b></div><div>Печалба<b>' . sa_profit_html( $profit ) . '</b></div><div>Марж<b>' . ( $rev > 0 ? esc_html( number_format( $profit / $rev * 100, 0 ) ) . ' %' : '–' ) . '</b></div></div>';
-	echo '<p class="mm-hint">Приход по документ: със касов бон <b>' . esc_html( sa_money( $by['yes'] ) ) . '</b> · без касов бон <b>' . esc_html( sa_money( $by['no'] ) ) . '</b>' . ( $by[''] > 0 ? ' · неопределени (стари) <b>' . esc_html( sa_money( $by[''] ) ) . '</b>' : '' ) . '</p>';
+	echo '<p class="mm-hint">Приход по документ: със касов бон <b>' . esc_html( sa_money( $by['yes'] ) ) . '</b> · без касов бон <b>' . esc_html( sa_money( $by['no'] ) ) . '</b>' . ( $gift > 0 ? ' · подаръци (себестойност) <b>' . esc_html( sa_money( $gift ) ) . '</b>' : '' ) . ( $by[''] > 0 ? ' · неопределени (стари) <b>' . esc_html( sa_money( $by[''] ) ) . '</b>' : '' ) . '</p>';
 	if ( ! $rows ) {
 		echo '<div class="mfd-empty"><p>Няма продажби през този месец.</p></div>';
 	} else {
@@ -147,12 +152,12 @@ function sa_screen_sell() {
 	echo '<label>Цена за бройка (с ДДС)<input class="mfd-field" name="price" inputmode="decimal" placeholder="празно = крайна цена на продукта"></label>';
 	echo '<label>Дата<input class="mfd-field" type="date" name="sold_at" value="' . esc_attr( wp_date( 'Y-m-d' ) ) . '"></label>';
 	echo '<label>Канал / клиент<input class="mfd-field" name="channel" maxlength="60" placeholder="напр. Euforia магазин, фирма X"></label>';
-	echo '<label>Касов бон<select class="mfd-field" name="receipt" required><option value="">— избери —</option>';
+	echo '<label>Документ<select class="mfd-field" name="receipt" required><option value="">— избери —</option>';
 	foreach ( sa_receipt_types() as $k => $l ) {
 		echo '<option value="' . esc_attr( $k ) . '">' . esc_html( $l ) . '</option>';
 	}
 	echo '</select></label>';
-	echo '<label>Начин на плащане<select class="mfd-field" name="pay_method"><option value="">—</option>';
+	echo '<label>Начин на плащане (не за подарък)<select class="mfd-field" name="pay_method"><option value="">—</option>';
 	foreach ( sa_pay_methods() as $k => $l ) {
 		echo '<option value="' . esc_attr( $k ) . '">' . esc_html( $l ) . '</option>';
 	}
@@ -201,12 +206,12 @@ function sa_screen_sellmat() {
 	echo '<label>Цена за бройка (с ДДС)<input class="mfd-field" name="price" inputmode="decimal" placeholder="празно = продажната цена на материала"></label>';
 	echo '<label>Дата<input class="mfd-field" type="date" name="sold_at" value="' . esc_attr( wp_date( 'Y-m-d' ) ) . '"></label>';
 	echo '<label>Канал / клиент<input class="mfd-field" name="channel" maxlength="60"></label>';
-	echo '<label>Касов бон<select class="mfd-field" name="receipt" required><option value="">— избери —</option>';
+	echo '<label>Документ<select class="mfd-field" name="receipt" required><option value="">— избери —</option>';
 	foreach ( sa_receipt_types() as $k => $l ) {
 		echo '<option value="' . esc_attr( $k ) . '">' . esc_html( $l ) . '</option>';
 	}
 	echo '</select></label>';
-	echo '<label>Начин на плащане<select class="mfd-field" name="pay_method"><option value="">—</option>';
+	echo '<label>Начин на плащане (не за подарък)<select class="mfd-field" name="pay_method"><option value="">—</option>';
 	foreach ( sa_pay_methods() as $k => $l ) {
 		echo '<option value="' . esc_attr( $k ) . '">' . esc_html( $l ) . '</option>';
 	}

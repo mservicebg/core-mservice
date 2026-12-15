@@ -66,6 +66,7 @@ function sa_receipt_types() {
 	return array(
 		'yes' => 'Със касов бон',
 		'no'  => 'Без касов бон',
+		'gift' => 'Подарък (без плащане)',
 	);
 }
 

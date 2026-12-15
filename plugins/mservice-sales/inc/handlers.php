@@ -92,11 +92,15 @@ function sa_create_sale( array $a ) {
 	if ( $qty <= 0 ) {
 		return array( 'err' => 'e_qty', 'args' => array( 'product' => $pid ) );
 	}
-	$price = isset( $a['price'] ) ? (float) $a['price'] : 0.0;
-	if ( $price <= 0 ) {
+	$receipt = isset( $a['receipt'] ) && isset( sa_receipt_types()[ (string) $a['receipt'] ] ) ? (string) $a['receipt'] : 'no'; // автоматичните поръчки (магазини) са „без бон“, докато не се реши друго
+	$gift    = 'gift' === $receipt; // подарък: изписва се от склада, но няма приход и няма плащане
+	$price   = isset( $a['price'] ) ? (float) $a['price'] : 0.0;
+	if ( $gift ) {
+		$price = 0.0;
+	} elseif ( $price <= 0 ) {
 		$price = null !== $p->final_price ? (float) $p->final_price : 0.0; // празна цена -> „Крайна цена“ на продукта
 	}
-	if ( $price <= 0 ) {
+	if ( ! $gift && $price <= 0 ) {
 		return array( 'err' => 'e_price', 'args' => array( 'product' => $pid ) );
 	}
 	$date = isset( $a['sold_at'] ) ? (string) $a['sold_at'] : '';
@@ -109,8 +113,7 @@ function sa_create_sale( array $a ) {
 	$allow_short = ! empty( $a['allow_short'] );
 	$channel     = mb_substr( sanitize_text_field( isset( $a['channel'] ) ? (string) $a['channel'] : '' ), 0, 60 );
 	$note        = mb_substr( sanitize_text_field( isset( $a['note'] ) ? (string) $a['note'] : '' ), 0, 255 );
-	$receipt     = isset( $a['receipt'] ) && isset( sa_receipt_types()[ (string) $a['receipt'] ] ) ? (string) $a['receipt'] : 'no'; // автоматичните поръчки (магазини) са „без бон“, докато не се реши друго
-	$pay         = isset( $a['pay_method'] ) && isset( sa_pay_methods()[ (string) $a['pay_method'] ] ) ? (string) $a['pay_method'] : '';
+	$pay         = ! $gift && isset( $a['pay_method'] ) && isset( sa_pay_methods()[ (string) $a['pay_method'] ] ) ? (string) $a['pay_method'] : '';
 	$doc_no      = mb_substr( sanitize_text_field( isset( $a['doc_no'] ) ? (string) $a['doc_no'] : '' ), 0, 60 );
 
 	$choice = (int) ( isset( $a['variant_id'] ) ? $a['variant_id'] : 0 );
@@ -205,7 +208,7 @@ function sa_create_sale( array $a ) {
 
 	// 2) приход във Финанси (+ по избор себестойността като разход)
 	$label = $pname . ' × ' . sa_qty_fmt( $qty );
-	$fin   = mf_record_entry( array( 'type' => 'income', 'amount' => $revenue, 'date' => $date, 'category' => 'Продажби', 'party' => $channel, 'source' => 'sale', 'source_ref' => 'sale-' . $sid, 'note' => $label ) );
+	$fin   = $gift ? true : mf_record_entry( array( 'type' => 'income', 'amount' => $revenue, 'date' => $date, 'category' => 'Продажби', 'party' => $channel, 'source' => 'sale', 'source_ref' => 'sale-' . $sid, 'note' => $label ) );
 	if ( is_wp_error( $fin ) ) {
 		sa_rollback_moves( $done, $sid );
 		$wpdb->delete( sa_table( 'sale_items' ), array( 'sale_id' => $sid ) );
