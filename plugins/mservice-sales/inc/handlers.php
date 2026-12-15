@@ -24,6 +24,7 @@ function sa_messages() {
 		'e_fin'      => 'Записът във Финанси не успя – продажбата не е записана.',
 		'e_nosale'   => 'Продажбата не е намерена.',
 		'e_already'  => 'Продажбата вече е анулирана.',
+		'e_receipt'  => 'Избери дали продажбата е със или без касов бон.',
 		'e_nopast'   => 'Невалидна дата.',
 	) );
 }
@@ -108,6 +109,9 @@ function sa_create_sale( array $a ) {
 	$allow_short = ! empty( $a['allow_short'] );
 	$channel     = mb_substr( sanitize_text_field( isset( $a['channel'] ) ? (string) $a['channel'] : '' ), 0, 60 );
 	$note        = mb_substr( sanitize_text_field( isset( $a['note'] ) ? (string) $a['note'] : '' ), 0, 255 );
+	$receipt     = isset( $a['receipt'] ) && isset( sa_receipt_types()[ (string) $a['receipt'] ] ) ? (string) $a['receipt'] : 'no'; // автоматичните поръчки (магазини) са „без бон“, докато не се реши друго
+	$pay         = isset( $a['pay_method'] ) && isset( sa_pay_methods()[ (string) $a['pay_method'] ] ) ? (string) $a['pay_method'] : '';
+	$doc_no      = mb_substr( sanitize_text_field( isset( $a['doc_no'] ) ? (string) $a['doc_no'] : '' ), 0, 60 );
 
 	$choice = (int) ( isset( $a['variant_id'] ) ? $a['variant_id'] : 0 );
 	$plan   = $svid > 0 ? sa_plan_variant( $svid, $qty ) : sa_plan( $pid, $qty, $choice );
@@ -150,6 +154,9 @@ function sa_create_sale( array $a ) {
 			'profit'         => number_format( $revenue - $cost, 4, '.', '' ),
 			'sold_at'        => $date,
 			'channel'        => $channel,
+			'receipt'        => $receipt,
+			'pay_method'     => $pay,
+			'doc_no'         => $doc_no,
 			'note'           => $note,
 			'status'         => 'ok',
 			'cost_booked'    => sa_cost_as_expense() ? 1 : 0,
@@ -218,6 +225,9 @@ function sa_handle_sell() {
 	if ( ! $pid ) {
 		sa_back( 'sell', 'e_product' );
 	}
+	if ( ! isset( sa_receipt_types()[ (string) sa_post( 'receipt', '' ) ] ) ) {
+		sa_back( 'sell', 'e_receipt', array( 'product' => $pid ) );
+	}
 	if ( null === $qty || $qty <= 0 ) {
 		sa_back( 'sell', 'e_qty', array( 'product' => $pid ) );
 	}
@@ -228,6 +238,9 @@ function sa_handle_sell() {
 			'price'       => (float) sa_num( sa_post( 'price', '' ) ),
 			'sold_at'     => sanitize_text_field( (string) sa_post( 'sold_at', '' ) ),
 			'channel'     => (string) sa_post( 'channel', '' ),
+			'receipt'     => (string) sa_post( 'receipt', '' ),
+			'pay_method'  => (string) sa_post( 'pay_method', '' ),
+			'doc_no'      => (string) sa_post( 'doc_no', '' ),
 			'note'        => (string) sa_post( 'note', '' ),
 			'allow_short' => '1' === (string) sa_post( 'allow_short', '0' ),
 			'variant_id'  => (int) ( isset( $_POST['variant'][ $pid ] ) ? $_POST['variant'][ $pid ] : 0 ), // phpcs:ignore WordPress.Security.NonceVerification
@@ -246,6 +259,9 @@ function sa_handle_sellmat() {
 	if ( ! $vid ) {
 		sa_back( 'sellmat', 'e_product' );
 	}
+	if ( ! isset( sa_receipt_types()[ (string) sa_post( 'receipt', '' ) ] ) ) {
+		sa_back( 'sellmat', 'e_receipt', array( 'v' => $vid ) );
+	}
 	if ( null === $qty || $qty <= 0 ) {
 		sa_back( 'sellmat', 'e_qty', array( 'v' => $vid ) );
 	}
@@ -256,6 +272,9 @@ function sa_handle_sellmat() {
 			'price'        => (float) sa_num( sa_post( 'price', '' ) ),
 			'sold_at'      => sanitize_text_field( (string) sa_post( 'sold_at', '' ) ),
 			'channel'      => (string) sa_post( 'channel', '' ),
+			'receipt'      => (string) sa_post( 'receipt', '' ),
+			'pay_method'   => (string) sa_post( 'pay_method', '' ),
+			'doc_no'       => (string) sa_post( 'doc_no', '' ),
 			'note'         => (string) sa_post( 'note', '' ),
 			'allow_short'  => '1' === (string) sa_post( 'allow_short', '0' ),
 		)

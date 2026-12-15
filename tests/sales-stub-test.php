@@ -45,7 +45,7 @@ $wpdb=new MemDB;
 $d=__DIR__.'/../plugins/mservice-sales/';
 require $d.'mservice-sales.php';
 $ok=0;$bad=0;function t($n,$c){global $ok,$bad;if($c)$ok++;else{$bad++;echo "FAIL: $n\n";}}
-function post($a,$f){global $_POST;$_POST=$f;try{$f2='sa_handle_'.$a;$f2();}catch(RedirectEx $e){return $e->url;}return 'NOREDIRECT';}
+$NORC=false;function post($a,$f){global $_POST,$NORC;if(!$NORC&&in_array($a,['sell','sellmat'],true)&&!isset($f['receipt']))$f['receipt']='yes';$_POST=$f;try{$f2='sa_handle_'.$a;$f2();}catch(RedirectEx $e){return $e->url;}return 'NOREDIRECT';}
 function reset_state(){global $wpdb,$VAR,$MOVES,$FIN,$MOVE_FAIL,$FIN_FAIL,$OPT;$wpdb->t=['sales'=>[],'sale_items'=>[]];$MOVES=[];$FIN=[];$MOVE_FAIL=null;$FIN_FAIL=false;$OPT=[];$VAR[10]['stock']=10.0;$VAR[11]['stock']=1.0;$VAR[12]['stock']=3.0;}
 
 // --- план
@@ -156,4 +156,23 @@ $n=count($wpdb->t['sales']);$st=$VAR[701]['stock'];$u=post('sellmat',['variant_i
 $u=post('sellmat',['variant_id'=>'701','qty'=>'0']); t('qty 0 -> e_qty',strpos($u,'e_qty')!==false);
 $u=post('sellmat',['variant_id'=>'999','qty'=>'1','price'=>'1']); t('unknown variant -> e_product',strpos($u,'e_product')!==false);
 $_GET=[];ob_start();sa_screen_sellmat();$h=ob_get_clean(); t('sellmat screen lists only materials with sell price',strpos($h,'Кутия 20x20')!==false&&strpos($h,'Кутия без цена')===false&&strpos($h,'name="variant_id"')!==false);
+// --- със / без касов бон
+$NORC=true;$n=count($wpdb->t['sales']);
+$u=post('sell',['product_id'=>'1','qty'=>'1','price'=>'12']);t('sell form: receipt choice required',strpos($u,'e_receipt')!==false&&count($wpdb->t['sales'])===$n);
+$u=post('sell',['product_id'=>'1','qty'=>'1','price'=>'12','receipt'=>'maybe']);t('sell form: invalid receipt refused',strpos($u,'e_receipt')!==false&&count($wpdb->t['sales'])===$n);
+$u=post('sellmat',['variant_id'=>'701','qty'=>'1']);t('sell material: receipt required',strpos($u,'e_receipt')!==false&&count($wpdb->t['sales'])===$n);
+$NORC=false;
+$u=post('sell',['product_id'=>'1','qty'=>'1','price'=>'12','receipt'=>'no','pay_method'=>'cod','doc_no'=>'  F-123 ']);$s=end($wpdb->t['sales']);
+t('saved: without receipt, cash on delivery, number',$s->receipt==='no'&&$s->pay_method==='cod'&&$s->doc_no==='F-123');
+$u=post('sell',['product_id'=>'1','qty'=>'1','price'=>'12','receipt'=>'yes','pay_method'=>'xx']);$s=end($wpdb->t['sales']);
+t('saved: with receipt, bad payment method dropped',$s->receipt==='yes'&&$s->pay_method==='');
+$r=sa_create_sale(['product_id'=>1,'qty'=>1,'price'=>12]);$s=end($wpdb->t['sales']);t('automatic sales (stores) default to without receipt',empty($r['err'])&&$s->receipt==='no');
+$wpdb->t['sales'][9001]=(object)['id'=>9001,'product_id'=>1,'product_name'=>'Стара','brand'=>'','qty'=>1,'unit_price'=>5,'revenue'=>5,'materials_cost'=>1,'labor_cost'=>0,'cost_total'=>1,'profit'=>4,'sold_at'=>wp_date('Y-m-d'),'channel'=>'','note'=>'','status'=>'ok','receipt'=>'','pay_method'=>'','doc_no'=>''];
+$_GET=['m'=>wp_date('Y-m')];ob_start();sa_screen_list();$h=ob_get_clean();
+t('list: document column, badge, totals by document, old sales undefined',strpos($h,'<th>Документ</th>')!==false&&strpos($h,'Без касов бон')!==false&&strpos($h,'със касов бон')!==false&&strpos($h,'неопределени')!==false&&strpos($h,'Наложен платеж')!==false&&strpos($h,'№F-123')!==false);
+$_GET=['m'=>wp_date('Y-m'),'rc'=>'yes'];ob_start();sa_screen_list();$h=ob_get_clean();t('list filter: only with receipt',strpos($h,'№F-123')===false&&strpos($h,'>Стара<')===false);
+$_GET=['m'=>wp_date('Y-m'),'rc'=>'none'];ob_start();sa_screen_list();$h=ob_get_clean();t('list filter: undefined only',strpos($h,'>Стара<')!==false&&strpos($h,'№F-123')===false);
+$_GET=['id'=>'9001'];ob_start();sa_screen_sale();$h=ob_get_clean();t('detail: shows document line',strpos($h,'Документ:')!==false);
+ob_start();$_GET=[];sa_screen_sell();$h=ob_get_clean();t('sell form has receipt (required), payment and number fields',strpos($h,'name="receipt" required')!==false&&strpos($h,'name="pay_method"')!==false&&strpos($h,'name="doc_no"')!==false&&strpos($h,'Със касов бон')!==false);
+ob_start();sa_screen_sellmat();$h=ob_get_clean();t('sell material form has receipt field',strpos($h,'name="receipt" required')!==false);
 echo "ok=$ok bad=$bad\n";

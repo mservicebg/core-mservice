@@ -26,6 +26,9 @@ function sa_install() {
 		profit DECIMAL(14,4) NOT NULL DEFAULT 0,
 		sold_at DATE NOT NULL,
 		channel VARCHAR(60) NOT NULL DEFAULT '',
+		receipt VARCHAR(10) NOT NULL DEFAULT '',
+		pay_method VARCHAR(10) NOT NULL DEFAULT '',
+		doc_no VARCHAR(60) NOT NULL DEFAULT '',
 		note VARCHAR(255) NOT NULL DEFAULT '',
 		status VARCHAR(10) NOT NULL DEFAULT 'ok',
 		cost_booked TINYINT(1) NOT NULL DEFAULT 0,
@@ -33,6 +36,7 @@ function sa_install() {
 		created_at DATETIME NOT NULL,
 		PRIMARY KEY  (id),
 		KEY sold_at (sold_at),
+		KEY receipt (receipt),
 		KEY product_id (product_id)
 	) $c;" );
 	dbDelta( 'CREATE TABLE ' . sa_table( 'sale_items' ) . " (
@@ -55,6 +59,23 @@ function sa_maybe_upgrade() {
 	if ( get_option( 'sa_db_version' ) !== SA_DB_VERSION ) {
 		sa_install();
 	}
+}
+
+/** Вид документ към продажбата. Пази се като код; по-късно тук се добавя „invoice“ (фактура). */
+function sa_receipt_types() {
+	return array(
+		'yes' => 'Със касов бон',
+		'no'  => 'Без касов бон',
+	);
+}
+
+function sa_pay_methods() {
+	return array(
+		'cash' => 'В брой',
+		'card' => 'Карта',
+		'bank' => 'Банков превод',
+		'cod'  => 'Наложен платеж',
+	);
 }
 
 function sa_url( $screen = 'list', array $args = array() ) {

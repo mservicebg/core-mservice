@@ -25,6 +25,20 @@ function sa_form_open( $action ) {
 	wp_nonce_field( $action );
 }
 
+/** „Със/Без бон“ + начин на плащане + номер. */
+function sa_doc_html( $r ) {
+	$t = sa_receipt_types();
+	$p = sa_pay_methods();
+	$h = isset( $t[ (string) $r->receipt ] ) ? '<span class="mfd-badge">' . esc_html( $t[ $r->receipt ] ) . '</span>' : '–';
+	if ( isset( $p[ (string) $r->pay_method ] ) ) {
+		$h .= ' ' . esc_html( $p[ $r->pay_method ] );
+	}
+	if ( '' !== (string) $r->doc_no ) {
+		$h .= ' №' . esc_html( $r->doc_no );
+	}
+	return $h;
+}
+
 function sa_profit_html( $profit ) {
 	return '<span class="' . ( (float) $profit < 0 ? 'sa-neg' : '' ) . '">' . esc_html( sa_money( $profit ) ) . '</span>';
 }
@@ -39,13 +53,21 @@ function sa_screen_list() {
 	}
 	$from = $ym . '-01';
 	$to   = gmdate( 'Y-m-d', strtotime( $from . ' +1 month' ) );
-	echo '<form method="get" class="mm-filter" action="' . esc_url( sa_url( 'list' ) ) . '"><label>Месец<input class="mfd-field" type="month" name="m" value="' . esc_attr( $ym ) . '"></label><button class="mfd-btn" type="submit">Покажи</button></form>';
+	$rcf = sa_get( 'rc', '' );
+	echo '<form method="get" class="mm-filter" action="' . esc_url( sa_url( 'list' ) ) . '"><label>Месец<input class="mfd-field" type="month" name="m" value="' . esc_attr( $ym ) . '"></label><label>Документ<select class="mfd-field" name="rc"><option value="">Всички</option>' . implode( '', array_map( function ( $k, $l ) use ( $rcf ) { return '<option value="' . esc_attr( $k ) . '"' . selected( $rcf, $k, false ) . '>' . esc_html( $l ) . '</option>'; }, array_keys( sa_receipt_types() ), sa_receipt_types() ) ) . '<option value="none"' . selected( $rcf, 'none', false ) . '>Неопределен</option></select></label><button class="mfd-btn" type="submit">Покажи</button></form>';
 	$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . sa_table( 'sales' ) . ' WHERE sold_at >= %s AND sold_at < %s ORDER BY sold_at DESC, id DESC', $from, $to ) );
+	if ( '' !== $rcf ) {
+		$rows = array_values( array_filter( $rows, function ( $r ) use ( $rcf ) {
+			return 'none' === $rcf ? '' === (string) $r->receipt : (string) $r->receipt === $rcf;
+		} ) );
+	}
 	$rev  = 0.0;
 	$cost = 0.0;
 	$n    = 0;
+	$by   = array( 'yes' => 0.0, 'no' => 0.0, '' => 0.0 );
 	foreach ( $rows as $r ) {
 		if ( 'ok' === $r->status ) {
+			$by[ isset( $by[ (string) $r->receipt ] ) ? (string) $r->receipt : '' ] += (float) $r->revenue;
 			$rev  += (float) $r->revenue;
 			$cost += (float) $r->cost_total;
 			$n++;
@@ -53,14 +75,15 @@ function sa_screen_list() {
 	}
 	$profit = $rev - $cost;
 	echo '<div class="sa-sum"><div>Продажби<b>' . (int) $n . '</b></div><div>Приход<b>' . esc_html( sa_money( $rev ) ) . '</b></div><div>Себестойност<b>' . esc_html( sa_money( $cost ) ) . '</b></div><div>Печалба<b>' . sa_profit_html( $profit ) . '</b></div><div>Марж<b>' . ( $rev > 0 ? esc_html( number_format( $profit / $rev * 100, 0 ) ) . ' %' : '–' ) . '</b></div></div>';
+	echo '<p class="mm-hint">Приход по документ: със касов бон <b>' . esc_html( sa_money( $by['yes'] ) ) . '</b> · без касов бон <b>' . esc_html( sa_money( $by['no'] ) ) . '</b>' . ( $by[''] > 0 ? ' · неопределени (стари) <b>' . esc_html( sa_money( $by[''] ) ) . '</b>' : '' ) . '</p>';
 	if ( ! $rows ) {
 		echo '<div class="mfd-empty"><p>Няма продажби през този месец.</p></div>';
 	} else {
-		echo '<table class="mfd-table mm-table"><thead><tr><th>Дата</th><th>Продукт</th><th>Бранд</th><th class="num">Бр.</th><th class="num">Приход</th><th class="num">Себестойност</th><th class="num">Печалба</th><th>Канал</th><th></th></tr></thead><tbody>';
+		echo '<table class="mfd-table mm-table"><thead><tr><th>Дата</th><th>Продукт</th><th>Бранд</th><th class="num">Бр.</th><th class="num">Приход</th><th class="num">Себестойност</th><th class="num">Печалба</th><th>Канал</th><th>Документ</th><th></th></tr></thead><tbody>';
 		foreach ( $rows as $r ) {
 			$void = 'ok' !== $r->status;
 			echo '<tr' . ( $void ? ' class="sa-void"' : '' ) . '><td>' . esc_html( mysql2date( 'd.m.Y', $r->sold_at ) ) . '</td><td>' . esc_html( $r->product_name ) . ( $void ? ' <span class="mfd-badge">анулирана</span>' : '' ) . '</td><td>' . esc_html( $r->brand ) . '</td>';
-			echo '<td class="num">' . esc_html( sa_qty_fmt( $r->qty ) ) . '</td><td class="num">' . esc_html( sa_money( $r->revenue ) ) . '</td><td class="num">' . esc_html( sa_money( $r->cost_total ) ) . '</td><td class="num">' . sa_profit_html( $r->profit ) . '</td><td>' . esc_html( $r->channel ) . '</td>';
+			echo '<td class="num">' . esc_html( sa_qty_fmt( $r->qty ) ) . '</td><td class="num">' . esc_html( sa_money( $r->revenue ) ) . '</td><td class="num">' . esc_html( sa_money( $r->cost_total ) ) . '</td><td class="num">' . sa_profit_html( $r->profit ) . '</td><td>' . esc_html( $r->channel ) . '</td><td>' . sa_doc_html( $r ) . '</td>';
 			echo '<td class="mm-act"><a href="' . esc_url( sa_url( 'sale', array( 'id' => (int) $r->id ) ) ) . '">Детайли</a></td></tr>';
 		}
 		echo '</tbody></table>';
@@ -124,6 +147,17 @@ function sa_screen_sell() {
 	echo '<label>Цена за бройка (с ДДС)<input class="mfd-field" name="price" inputmode="decimal" placeholder="празно = крайна цена на продукта"></label>';
 	echo '<label>Дата<input class="mfd-field" type="date" name="sold_at" value="' . esc_attr( wp_date( 'Y-m-d' ) ) . '"></label>';
 	echo '<label>Канал / клиент<input class="mfd-field" name="channel" maxlength="60" placeholder="напр. Euforia магазин, фирма X"></label>';
+	echo '<label>Касов бон<select class="mfd-field" name="receipt" required><option value="">— избери —</option>';
+	foreach ( sa_receipt_types() as $k => $l ) {
+		echo '<option value="' . esc_attr( $k ) . '">' . esc_html( $l ) . '</option>';
+	}
+	echo '</select></label>';
+	echo '<label>Начин на плащане<select class="mfd-field" name="pay_method"><option value="">—</option>';
+	foreach ( sa_pay_methods() as $k => $l ) {
+		echo '<option value="' . esc_attr( $k ) . '">' . esc_html( $l ) . '</option>';
+	}
+	echo '</select></label>';
+	echo '<label>№ на бон / фактура (по желание)<input class="mfd-field" name="doc_no" maxlength="60"></label>';
 	echo '<label class="mm-wide">Бележка<input class="mfd-field" name="note" maxlength="255"></label></div>';
 	echo '<label class="mm-check"><input type="checkbox" name="allow_short" value="1"> Продай и при липса на склад (изписва се само наличното)</label><br>';
 	echo '<button class="mfd-btn" type="submit">Запиши продажбата</button></form>';
@@ -167,6 +201,17 @@ function sa_screen_sellmat() {
 	echo '<label>Цена за бройка (с ДДС)<input class="mfd-field" name="price" inputmode="decimal" placeholder="празно = продажната цена на материала"></label>';
 	echo '<label>Дата<input class="mfd-field" type="date" name="sold_at" value="' . esc_attr( wp_date( 'Y-m-d' ) ) . '"></label>';
 	echo '<label>Канал / клиент<input class="mfd-field" name="channel" maxlength="60"></label>';
+	echo '<label>Касов бон<select class="mfd-field" name="receipt" required><option value="">— избери —</option>';
+	foreach ( sa_receipt_types() as $k => $l ) {
+		echo '<option value="' . esc_attr( $k ) . '">' . esc_html( $l ) . '</option>';
+	}
+	echo '</select></label>';
+	echo '<label>Начин на плащане<select class="mfd-field" name="pay_method"><option value="">—</option>';
+	foreach ( sa_pay_methods() as $k => $l ) {
+		echo '<option value="' . esc_attr( $k ) . '">' . esc_html( $l ) . '</option>';
+	}
+	echo '</select></label>';
+	echo '<label>№ на бон / фактура (по желание)<input class="mfd-field" name="doc_no" maxlength="60"></label>';
 	echo '<label class="mm-wide">Бележка<input class="mfd-field" name="note" maxlength="255"></label></div>';
 	echo '<label class="mm-check"><input type="checkbox" name="allow_short" value="1"> Продай и при липса на склад (изписва се само наличното)</label><br>';
 	echo '<button class="mfd-btn" type="submit">Запиши продажбата</button></form>';
@@ -192,6 +237,7 @@ function sa_screen_sale() {
 		echo '<tr><td>' . esc_html( $it->label ) . ( $mat ? '' : ' <span class="mfd-badge">труд</span>' ) . '</td><td class="num">' . ( $mat ? esc_html( sa_qty_fmt( $it->need ) ) : '–' ) . '</td><td class="num">' . ( $mat ? esc_html( sa_qty_fmt( $it->deducted ) ) : '–' ) . '</td><td class="num">' . ( $mat ? esc_html( number_format( (float) $it->unit_cost, 4, ',', ' ' ) ) : '–' ) . '</td><td class="num">' . esc_html( sa_money( $it->total_cost ) ) . '</td></tr>';
 	}
 	echo '</tbody></table>';
+	echo '<p class="mm-hint">Документ: ' . sa_doc_html( $s ) . '</p>';
 	if ( '' !== (string) $s->channel || '' !== (string) $s->note ) {
 		echo '<p class="mm-hint">' . esc_html( trim( $s->channel . ' · ' . $s->note, ' ·' ) ) . '</p>';
 	}
