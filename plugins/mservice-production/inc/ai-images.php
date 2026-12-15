@@ -304,12 +304,49 @@ function pr_product_images( $product_id ) {
 	return (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . pr_table( 'product_images' ) . ' WHERE product_id=%d ORDER BY is_main DESC, id DESC', (int) $product_id ) );
 }
 
-/** Основни снимки за списък: product_id => attachment_id (основната, иначе най-новата). Една заявка за всички. */
+/** Снимка от материала за продукт без собствена: product_id => attachment_id (първият ред материал/модел със снимка). Една заявка + кеш на вариантите. */
+function pr_material_fallback_photos() {
+	global $wpdb;
+	$out = array();
+	if ( ! function_exists( 'mm_get_variant_rows' ) ) {
+		return $out;
+	}
+	$by_id  = array();
+	$by_mat = array();
+	foreach ( mm_get_variant_rows( array(), 5000 ) as $v ) {
+		$own = isset( $v->photo_id ) ? (int) $v->photo_id : 0;
+		$att = $own > 0 ? $own : ( isset( $v->mphoto ) ? (int) $v->mphoto : 0 );
+		if ( $att > 0 ) {
+			$by_id[ (int) $v->id ] = $att;
+			if ( ! isset( $by_mat[ (int) $v->material_id ] ) ) {
+				$by_mat[ (int) $v->material_id ] = $att;
+			}
+		}
+	}
+	foreach ( (array) $wpdb->get_results( "SELECT product_id, kind, ref_id FROM " . pr_table( 'product_lines' ) . " WHERE kind IN ('variant','model') ORDER BY id" ) as $l ) {
+		$pid = (int) $l->product_id;
+		if ( isset( $out[ $pid ] ) ) {
+			continue;
+		}
+		$att = 'model' === $l->kind ? ( isset( $by_mat[ (int) $l->ref_id ] ) ? $by_mat[ (int) $l->ref_id ] : 0 ) : ( isset( $by_id[ (int) $l->ref_id ] ) ? $by_id[ (int) $l->ref_id ] : 0 );
+		if ( $att > 0 ) {
+			$out[ $pid ] = $att;
+		}
+	}
+	return $out;
+}
+
+/** Основни снимки за списък: product_id => attachment_id (основната, иначе най-новата; ако няма - снимката на материала). Една заявка за всички. */
 function pr_main_image_ids() {
 	global $wpdb;
 	$out = array();
 	foreach ( (array) $wpdb->get_results( 'SELECT product_id, attachment_id FROM ' . pr_table( 'product_images' ) . ' ORDER BY is_main ASC, id ASC' ) as $r ) {
 		$out[ (int) $r->product_id ] = (int) $r->attachment_id; // по-късните редове (основна/най-нова) презаписват
+	}
+	foreach ( pr_material_fallback_photos() as $pid => $att ) {
+		if ( empty( $out[ $pid ] ) ) {
+			$out[ $pid ] = $att;
+		}
 	}
 	return $out;
 }

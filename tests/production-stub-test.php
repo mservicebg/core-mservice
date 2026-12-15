@@ -39,6 +39,7 @@ class MemDB{public $prefix='wp_';public $insert_id=0;public $t=['pers'=>[],'pers
  function get_results($q){
   if(preg_match('/FROM wp_pr_(\w+) WHERE (pers_id|product_id)=(\d+)/',$q,$m))return $this->f($m[1],function($r)use($m){return $r->{$m[2]}==$m[3];});
   if(preg_match('/SELECT id FROM wp_pr_(products|pers)$/',trim($q),$m))return array_values($this->t[$m[1]]);
+  if(strpos($q,'SELECT product_id, kind, ref_id FROM wp_pr_product_lines')!==false)return $this->f('product_lines',function($r){return in_array($r->kind,['variant','model'],true);});
   if(strpos($q,'FROM wp_pr_product_images ORDER BY is_main ASC')!==false){$r=array_values($this->t['product_images']);usort($r,function($a,$b){return [$a->is_main,$a->id]<=>[$b->is_main,$b->id];});return $r;}
   if(preg_match('/FROM wp_pr_(products|pers) ORDER BY name/',$q,$m)){$r=array_values($this->t[$m[1]]);usort($r,function($a,$b){return strcmp($a->name,$b->name);});return $r;}
   return [];}
@@ -279,8 +280,8 @@ t('list: thumbnail of MAIN image with zoom class',strpos($h,'class="mm-zoom"')!=
 $wpdb->t['product_images']=[43=>(object)['id'=>43,'product_id'=>$pid,'attachment_id'=>903,'is_main'=>0,'prompt'=>'','created_at'=>'x'],41=>(object)['id'=>41,'product_id'=>$pid,'attachment_id'=>901,'is_main'=>0,'prompt'=>'','created_at'=>'x']];
 ob_start();$_GET=[];pr_screen_products();$h=ob_get_clean();
 t('list: no main -> newest image',strpos($h,'903-m.png')!==false&&strpos($h,'901-m.png')===false);
-$wpdb->t['product_images']=[];ob_start();$_GET=[];pr_screen_products();$h=ob_get_clean();
-t('list: no images -> placeholder, no crash',strpos($h,'mm-nophoto')!==false&&strpos($h,'class="mm-zoom"')===false);
+$wpdb->t['product_images']=[];$LN=$wpdb->t['product_lines'];$wpdb->t['product_lines']=[];ob_start();$_GET=[];pr_screen_products();$h=ob_get_clean();$wpdb->t['product_lines']=$LN;
+t('list: no images and no material -> placeholder, no crash',strpos($h,'mm-nophoto')!==false&&strpos($h,'class="mm-zoom"')===false);
 // --- ред „Модел“ (избираем цвят и размер)
 $VROWS[21]=(object)['id'=>21,'material_id'=>77,'sku'=>'TS-B-L','label'=>'Бял / L','mname'=>'Тениска Promostars','kind'=>'stock','base_unit'=>'бр','avg_cost'=>'5.00','price_gross'=>0,'purchase_size'=>1];
 $VROWS[22]=(object)['id'=>22,'material_id'=>77,'sku'=>'TS-C-M','label'=>'Черен / M','mname'=>'Тениска Promostars','kind'=>'stock','base_unit'=>'бр','avg_cost'=>'7.00','price_gross'=>0,'purchase_size'=>1];
@@ -326,4 +327,18 @@ $tx=pr_ai_texts(); t('dedupe: same text moves to the top once',$tx[0]['t']==='Т
 for($i=0;$i<35;$i++){pr_ai_text_save('T'.$i,$pid);} t('capped at 30',count(pr_ai_texts())===30&&pr_ai_texts()[0]['t']==='T34');
 pr_ai_text_save('Последен за продукта',$pid);$_GET=['pr'=>(string)$pid];ob_start();pr_screen_images();$h=ob_get_clean();
 t('screen: textarea prefilled with last text, chips present',strpos($h,'id="pr-extra"')!==false&&strpos($h,'>Последен за продукта</textarea>')!==false&&strpos($h,'class="mm-pill pr-txt"')!==false);
+// снимка от материала за продукт без собствена
+$wpdb->t['product_images']=[];
+$wpdb->t['product_lines']=[];
+$wpdb->t['product_lines'][901]=(object)['id'=>901,'product_id'=>901,'kind'=>'labor','ref_id'=>0,'qty'=>1,'label'=>'','rate'=>0];
+$wpdb->t['product_lines'][902]=(object)['id'=>902,'product_id'=>901,'kind'=>'variant','ref_id'=>1,'qty'=>1,'label'=>'','rate'=>0];
+$wpdb->t['product_lines'][903]=(object)['id'=>903,'product_id'=>902,'kind'=>'model','ref_id'=>77,'qty'=>1,'label'=>'','rate'=>0];
+$wpdb->t['product_lines'][904]=(object)['id'=>904,'product_id'=>903,'kind'=>'variant','ref_id'=>1,'qty'=>1,'label'=>'','rate'=>0];
+$wpdb->t['product_lines'][905]=(object)['id'=>905,'product_id'=>904,'kind'=>'labor','ref_id'=>0,'qty'=>1,'label'=>'','rate'=>0];
+$wpdb->t['product_images'][1]=(object)['id'=>1,'product_id'=>903,'attachment_id'=>555,'is_main'=>1,'created_at'=>'2026-12-15 10:00:00'];
+$mi=pr_main_image_ids();
+t('fallback: product with a material line uses material photo',($mi[901]??0)===321);
+t('fallback: model product uses a variant photo of its model',in_array($mi[902]??0,[801,802],true));
+t('fallback: own product image wins over material photo',($mi[903]??0)===555);
+t('fallback: product without material lines has no photo',!isset($mi[904]));
 echo "ok=$ok bad=$bad\n";
